@@ -40,11 +40,25 @@
 
 ---
 
-## 📱 Ресурсы проекта
+## 📱 Ресурсы экосистемы Бункера Кота
 
-- 📢 **Telegram-канал Бункера**: [t.me/BUNKER_KOTA](https://t.me/BUNKER_KOTA)
+- 📢 **Telegram-канал Бункера**: [t.me/BUNKER_KOTA](https://t.me/BUNKER_KOTA) *(1400+ подписчиков)*
 - 💬 **Чат сообщества**: [t.me/BUNKER_K0TA](https://t.me/BUNKER_K0TA)
 - 🤖 **Telegram Бот подписок**: [@BunkerCatOSBot](https://t.me/BunkerCatOSBot)
-- 🌐 **Официальный сайт**: [kotxantidot.github.io/Mysite](https://kotxantidot.github.io/Mysite/)
+- 🌐 **Официальный портал Бункера**: [ant1ven0m.github.io/Bunker-Auto-Engine](https://ant1ven0m.github.io/Bunker-Auto-Engine/)
+- 💻 **BunkerVPN для Windows PC (v1.0.6)**: [Репозиторий Windows](https://github.com/ANT1VEN0M/BunkerVPN-Windows)
+- 📱 **BunkerVPN для Android (v1.4.1)**: [Репозиторий Android](https://github.com/ANT1VEN0M/BunkerVPN)
 - 👑 **Создатель / Поддержка**: [@k0tlux](https://t.me/k0tlux)
 - 💳 **Поддержать проект (Донат)**: [Ozon Банк](https://finance.ozon.ru/apps/sbp/ozonbankpay/01a1daa7-59df-7009-9fee-796763044ce6)
+
+---
+
+## ⚡ Взаимопиар и Реклама | Открыт к сотрудничеству
+- 👥 **Аудитория канала:** 1400+ активных подписчиков
+- 🤝 **Взаимопиар:** условия обсуждаются индивидуально
+- 💰 **Прайс на рекламу в «Бункере Кота»:**
+  - ▫️ 1 рекламный пост — **50 ₽**
+  - ▫️ 2 рекламных поста — **80 ₽**
+  - ▫️ 3 рекламных поста — **120 ₽**
+  - ▫️ Закреп на 24 часа — **+30 ₽**
+- 📩 **По вопросам рекламы и сотрудничества:** [@k0tlux](https://t.me/k0tlux)
