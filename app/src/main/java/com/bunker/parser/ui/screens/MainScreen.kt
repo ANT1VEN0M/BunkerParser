@@ -51,6 +51,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -116,9 +117,31 @@ fun MainScreen(
     val results by viewModel.results.collectAsState()
     val customBgPath by viewModel.customBgPath.collectAsState()
 
+    val isCommitDialogVisible by viewModel.isCommitDialogVisible.collectAsState()
+    val isCommittingToGithub by viewModel.isCommittingToGithub.collectAsState()
+    val savedGithubToken by viewModel.savedGithubToken.collectAsState()
+    val savedGithubRepo by viewModel.savedGithubRepo.collectAsState()
+    val savedGithubBranch by viewModel.savedGithubBranch.collectAsState()
+
     var showSettings by remember { mutableStateOf(false) }
     var showUrlDialog by remember { mutableStateOf(false) }
     var inputUrlText by remember { mutableStateOf("") }
+
+    var githubTokenText by remember(savedGithubToken) { mutableStateOf(savedGithubToken) }
+    var githubRepoText by remember(savedGithubRepo) { mutableStateOf(savedGithubRepo) }
+    var githubBranchText by remember(savedGithubBranch) { mutableStateOf(savedGithubBranch) }
+    var githubTargetFile by remember(selectedMode) {
+        mutableStateOf(
+            when (selectedMode) {
+                ParseMode.MIX -> "mix.txt"
+                ParseMode.BS -> "bs.txt"
+                ParseMode.CS -> "gold.txt"
+            }
+        )
+    }
+    var githubCommitMsg by remember(githubTargetFile) {
+        mutableStateOf("Update $githubTargetFile via BunkerParser Android")
+    }
 
     val customBgBitmap = remember(customBgPath) {
         ImageUtils.loadScaledBitmap(customBgPath)
@@ -700,12 +723,12 @@ fun MainScreen(
                             fontSize = 10.sp
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        // Row 1: Primary Feeds (Mix, BS, Factory)
+                        // Row 1: Bunker Auto-Engine Feeds (Mix, BS, Gold)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(BunkerCloudFeed.MIX, BunkerCloudFeed.BS, BunkerCloudFeed.FACTORY).forEach { feed ->
+                            listOf(BunkerCloudFeed.MIX, BunkerCloudFeed.BS, BunkerCloudFeed.GOLD).forEach { feed ->
                                 OutlinedButton(
                                     onClick = { viewModel.loadFromCloud(feed) },
                                     modifier = Modifier
@@ -729,12 +752,12 @@ fun MainScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                        // Row 2: Secondary Feeds (Turbo, TG SOS)
+                        // Row 2: Special & Anti-DPI (Game, WARP, Factory)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            listOf(BunkerCloudFeed.TURBO, BunkerCloudFeed.TG_SOS).forEach { feed ->
+                            listOf(BunkerCloudFeed.DISCORD, BunkerCloudFeed.WARP, BunkerCloudFeed.FACTORY).forEach { feed ->
                                 OutlinedButton(
                                     onClick = { viewModel.loadFromCloud(feed) },
                                     modifier = Modifier
@@ -749,8 +772,37 @@ fun MainScreen(
                                     border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF441518))
                                 ) {
                                     Text(
-                                        "${feed.iconEmoji} ${feed.title} (${feed.subtitle})",
-                                        fontSize = 11.sp,
+                                        "${feed.iconEmoji} ${feed.title}",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        // Row 3: RKP Feeds & All Keys (RKP WL, RKP BL, All Keys)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(BunkerCloudFeed.RKP_WL, BunkerCloudFeed.RKP_BL, BunkerCloudFeed.ALL_KEYS).forEach { feed ->
+                                OutlinedButton(
+                                    onClick = { viewModel.loadFromCloud(feed) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(38.dp),
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 4.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = Color(0xFF1A1224),
+                                        contentColor = Color(0xFFA855F7)
+                                    ),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF581C87))
+                                ) {
+                                    Text(
+                                        "${feed.iconEmoji} ${feed.title}",
+                                        fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1
                                     )
@@ -1008,6 +1060,24 @@ fun MainScreen(
                             Text("Поделиться", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Direct GitHub Commit Action Button
+                    Button(
+                        onClick = { viewModel.showCommitDialog() },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(44.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF7C3AED)
+                        )
+                    ) {
+                        Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("ОТПРАВИТЬ КОММИТ В GITHUB 🚀", fontSize = 12.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
+                    }
                 }
 
                 // Item 9: Live Analytics Block (Countries & Protocols)
@@ -1205,6 +1275,143 @@ fun MainScreen(
                 dismissButton = {
                     OutlinedButton(
                         onClick = { showUrlDialog = false },
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary)
+                    ) {
+                        Text("Отмена", fontSize = 12.sp)
+                    }
+                }
+            )
+        }
+
+        // Dialog for committing verified subscription to GitHub
+        if (isCommitDialogVisible) {
+            AlertDialog(
+                onDismissRequest = { if (!isCommittingToGithub) viewModel.hideCommitDialog() },
+                containerColor = Color(0xFF141414),
+                title = {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Send,
+                            contentDescription = null,
+                            tint = Color(0xFFA855F7),
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "Отправить в GitHub",
+                            color = TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            text = "Прямой коммит рабочих конфигураций в репозиторий Бункера:",
+                            color = TextMuted,
+                            fontSize = 12.sp
+                        )
+
+                        Text("GitHub Token (PAT):", color = Color(0xFFA855F7), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = githubTokenText,
+                            onValueChange = { githubTokenText = it },
+                            placeholder = { Text("ghp_...", color = TextMuted, fontSize = 11.sp) },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                focusedBorderColor = Color(0xFFA855F7),
+                                unfocusedBorderColor = Color(0xFF333333)
+                            )
+                        )
+
+                        Text("Репозиторий (Owner/Repo):", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = githubRepoText,
+                            onValueChange = { githubRepoText = it },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                focusedBorderColor = Color(0xFFA855F7),
+                                unfocusedBorderColor = Color(0xFF333333)
+                            )
+                        )
+
+                        Text("Файл назначения в /sub/:", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            listOf("mix.txt", "bs.txt", "gold.txt", "discord.txt").forEach { fName ->
+                                val isSel = (githubTargetFile == fName)
+                                OutlinedButton(
+                                    onClick = {
+                                        githubTargetFile = fName
+                                        githubCommitMsg = "Update $fName via BunkerParser Android"
+                                    },
+                                    modifier = Modifier.weight(1f).height(32.dp),
+                                    shape = RoundedCornerShape(6.dp),
+                                    contentPadding = PaddingValues(0.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (isSel) Color(0xFF7C3AED) else Color(0xFF1E1E1E),
+                                        contentColor = Color.White
+                                    ),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) Color(0xFFA855F7) else Color(0xFF333333))
+                                ) {
+                                    Text(fName.removeSuffix(".txt"), fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        Text("Сообщение коммита:", color = TextMuted, fontSize = 11.sp)
+                        OutlinedTextField(
+                            value = githubCommitMsg,
+                            onValueChange = { githubCommitMsg = it },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = TextPrimary,
+                                unfocusedTextColor = TextPrimary,
+                                focusedBorderColor = Color(0xFFA855F7),
+                                unfocusedBorderColor = Color(0xFF333333)
+                            )
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            viewModel.commitToGithub(
+                                token = githubTokenText,
+                                repo = githubRepoText,
+                                branch = githubBranchText,
+                                targetFile = githubTargetFile,
+                                commitMessage = githubCommitMsg
+                            )
+                        },
+                        enabled = !isCommittingToGithub && githubTokenText.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        if (isCommittingToGithub) {
+                            CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Отправка...", fontSize = 12.sp, color = Color.White)
+                        } else {
+                            Text("Закоммитить 🚀", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = Color.White)
+                        }
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(
+                        onClick = { viewModel.hideCommitDialog() },
+                        enabled = !isCommittingToGithub,
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = TextSecondary)
                     ) {

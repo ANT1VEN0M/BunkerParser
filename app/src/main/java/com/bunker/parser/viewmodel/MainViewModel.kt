@@ -27,8 +27,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
@@ -64,11 +66,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _customBgPath = MutableStateFlow<String?>(null)
     val customBgPath: StateFlow<String?> = _customBgPath.asStateFlow()
 
+    private val _isCommitDialogVisible = MutableStateFlow(false)
+    val isCommitDialogVisible: StateFlow<Boolean> = _isCommitDialogVisible.asStateFlow()
+
+    private val _isCommittingToGithub = MutableStateFlow(false)
+    val isCommittingToGithub: StateFlow<Boolean> = _isCommittingToGithub.asStateFlow()
+
+    private val _savedGithubToken = MutableStateFlow("")
+    val savedGithubToken: StateFlow<String> = _savedGithubToken.asStateFlow()
+
+    private val _savedGithubRepo = MutableStateFlow("ANT1VEN0M/Bunker-Auto-Engine")
+    val savedGithubRepo: StateFlow<String> = _savedGithubRepo.asStateFlow()
+
+    private val _savedGithubBranch = MutableStateFlow("main")
+    val savedGithubBranch: StateFlow<String> = _savedGithubBranch.asStateFlow()
+
     private val _uiEvents = MutableSharedFlow<String>()
     val uiEvents: SharedFlow<String> = _uiEvents.asSharedFlow()
 
     init {
         loadSavedBackground()
+        loadSavedGithubPrefs()
+    }
+
+    private fun loadSavedGithubPrefs() {
+        try {
+            val context = getApplication<Application>()
+            val prefs = context.getSharedPreferences("bunker_parser_prefs", Context.MODE_PRIVATE)
+            _savedGithubToken.value = prefs.getString("github_token", "").orEmpty()
+            _savedGithubRepo.value = prefs.getString("github_repo", "ANT1VEN0M/Bunker-Auto-Engine").orEmpty().ifEmpty {
+                "ANT1VEN0M/Bunker-Auto-Engine"
+            }
+            _savedGithubBranch.value = prefs.getString("github_branch", "main").orEmpty().ifEmpty {
+                "main"
+            }
+        } catch (_: Exception) {}
     }
 
     private fun loadSavedBackground() {
@@ -415,6 +447,152 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun getExportText(): String {
         return checkEngine.exportSubscription(results.value, _selectedMode.value)
+    }
+
+    fun showCommitDialog() {
+        _isCommitDialogVisible.value = true
+    }
+
+    fun hideCommitDialog() {
+        _isCommitDialogVisible.value = false
+    }
+
+    fun commitToGithub(
+        token: String,
+        repo: String,
+        branch: String,
+        targetFile: String,
+        commitMessage: String
+    ) {
+        val alive = results.value
+        if (alive.isEmpty()) {
+            viewModelScope.launch { _uiEvents.emit("❌ Нет рабочих конфигов для отправки!") }
+            return
+        }
+
+        val trimmedToken = token.trim()
+        if (trimmedToken.isEmpty()) {
+            viewModelScope.launch { _uiEvents.emit("❌ Введите GitHub Token (PAT)!") }
+            return
+        }
+
+        val cleanRepo = repo.trim().ifEmpty { "ANT1VEN0M/Bunker-Auto-Engine" }
+        val cleanBranch = branch.trim().ifEmpty { "main" }
+        val cleanFile: String = targetFile.trim().ifEmpty {
+            when (_selectedMode.value) {
+                ParseMode.MIX -> "mix.txt"
+                ParseMode.BS -> "bs.txt"
+                ParseMode.CS -> "gold.txt"
+            }
+        }
+
+        val context = getApplication<Application>()
+        val prefs = context.getSharedPreferences("bunker_parser_prefs", Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString("github_token", trimmedToken)
+            .putString("github_repo", cleanRepo)
+            .putString("github_branch", cleanBranch)
+            .apply()
+
+        _savedGithubToken.value = trimmedToken
+        _savedGithubRepo.value = cleanRepo
+        _savedGithubBranch.value = cleanBranch
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _isCommittingToGithub.value = true
+            _uiEvents.emit("⏳ Отправка коммита в GitHub [$cleanRepo:$cleanBranch]...")
+
+            try {
+                val exportText = checkEngine.exportSubscription(alive, _selectedMode.value)
+                val client = OkHttpClient.Builder()
+                    .connectTimeout(20, TimeUnit.SECONDS)
+                    .readTimeout(25, TimeUnit.SECONDS)
+                    .build()
+
+                // 1. Commit raw .txt file (sub/$cleanFile)
+                val rawPath = "sub/$cleanFile"
+                val rawSuccess = pushFileToGithub(client, trimmedToken, cleanRepo, cleanBranch, rawPath, exportText, commitMessage)
+
+                // 2. Commit base64 .txt file (sub/${cleanFile.replace(".txt", "_b64.txt")})
+                val b64FileName = cleanFile.replace(".txt", "_b64.txt")
+                val b64Path = "sub/$b64FileName"
+                val b64Content = android.util.Base64.encodeToString(exportText.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+                val b64Success = pushFileToGithub(client, trimmedToken, cleanRepo, cleanBranch, b64Path, b64Content, "$commitMessage (Base64)")
+
+                if (rawSuccess && b64Success) {
+                    _isCommitDialogVisible.value = false
+                    _uiEvents.emit("🚀 Успешно закоммичено в $cleanRepo ($cleanFile и $b64FileName)!")
+                } else if (rawSuccess) {
+                    _isCommitDialogVisible.value = false
+                    _uiEvents.emit("🚀 Закоммичено в $cleanRepo ($cleanFile)!")
+                } else {
+                    _uiEvents.emit("❌ Ошибка отправки коммита. Проверьте права токена (repo/contents)!")
+                }
+            } catch (e: Exception) {
+                _uiEvents.emit("❌ Ошибка GitHub API: ${e.localizedMessage ?: e.message}")
+            } finally {
+                _isCommittingToGithub.value = false
+            }
+        }
+    }
+
+    private fun pushFileToGithub(
+        client: OkHttpClient,
+        token: String,
+        repo: String,
+        branch: String,
+        path: String,
+        fileContent: String,
+        commitMessage: String
+    ): Boolean {
+        val apiUrl = "https://api.github.com/repos/$repo/contents/$path?ref=$branch"
+
+        var sha: String? = null
+        val getRequest = Request.Builder()
+            .url(apiUrl)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "BunkerParser-Android")
+            .get()
+            .build()
+
+        try {
+            client.newCall(getRequest).execute().use { response ->
+                if (response.isSuccessful) {
+                    val body = response.body?.string().orEmpty()
+                    val json = com.google.gson.JsonParser.parseString(body).asJsonObject
+                    sha = json.get("sha")?.asString
+                }
+            }
+        } catch (_: Exception) {}
+
+        val putUrl = "https://api.github.com/repos/$repo/contents/$path"
+        val contentBase64 = android.util.Base64.encodeToString(fileContent.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+
+        val payload = com.google.gson.JsonObject().apply {
+            addProperty("message", commitMessage)
+            addProperty("content", contentBase64)
+            addProperty("branch", branch)
+            if (!sha.isNullOrBlank()) {
+                addProperty("sha", sha)
+            }
+        }
+
+        val requestBody = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+
+        val putRequest = Request.Builder()
+            .url(putUrl)
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "BunkerParser-Android")
+            .put(requestBody)
+            .build()
+
+        client.newCall(putRequest).execute().use { response ->
+            return response.isSuccessful || response.code in 200..204
+        }
     }
 
     fun clear() {
