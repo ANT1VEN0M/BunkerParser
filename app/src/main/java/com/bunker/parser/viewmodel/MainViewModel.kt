@@ -235,7 +235,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 val request = Request.Builder()
                     .url(trimmedUrl)
-                    .header("User-Agent", "BunkerParser/1.3.0 (Android)")
+                    .header("User-Agent", "BunkerParser/1.3.2 (Android)")
                     .header("Accept", "*/*")
                     .build()
 
@@ -280,7 +280,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     try {
                         val request = okhttp3.Request.Builder()
                             .url(targetUrl)
-                            .header("User-Agent", "BunkerParser/1.3.0 (Android; CloudEngine)")
+                            .header("User-Agent", "BunkerParser/1.3.2 (Android; CloudEngine)")
                             .header("Accept", "*/*")
                             .build()
 
