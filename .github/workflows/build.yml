@@ -97,7 +97,6 @@ jobs:
           ---
           💬 Чат сообщества: https://t.me/BUNKER_K0TA
           📢 Канал Бункера: https://t.me/BUNKER_KOTA
-          🤖 Telegram Бот: @BunkerCatOSBot
           👑 Создатель: @k0tlux
         files: |
           dist/BunkerParser-v1.3.0.apk
