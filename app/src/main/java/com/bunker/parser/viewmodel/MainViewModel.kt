@@ -93,7 +93,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         try {
             val context = getApplication<Application>()
             val prefs = context.getSharedPreferences("bunker_parser_prefs", Context.MODE_PRIVATE)
-            _savedGithubToken.value = prefs.getString("github_token", "").orEmpty()
+            // Personal access tokens are never persisted in plain SharedPreferences.
+            prefs.edit().remove("github_token").apply()
+            _savedGithubToken.value = ""
             _savedGithubRepo.value = prefs.getString("github_repo", "ANT1VEN0M/Bunker-Auto-Engine").orEmpty().ifEmpty {
                 "ANT1VEN0M/Bunker-Auto-Engine"
             }
@@ -233,7 +235,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 val request = Request.Builder()
                     .url(trimmedUrl)
-                    .header("User-Agent", "BunkerParser/1.2.8 (Android; v2rayN)")
+                    .header("User-Agent", "BunkerParser/1.3.0 (Android)")
                     .header("Accept", "*/*")
                     .build()
 
@@ -306,7 +308,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (statsResult.duplicatesRemoved > 0) {
                     _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResult.items.size} нод (удалено ${statsResult.duplicatesRemoved} дублей)")
                 } else {
-                    _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResult.items.size} живых нод")
+                    _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResult.items.size} конфигов загружено")
                 }
             } catch (e: Exception) {
                 _uiEvents.emit("Ошибка облака: ${e.localizedMessage ?: e.message}")
@@ -336,7 +338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
             if (!CoreNativeManager.isReady()) {
                 CoreNativeManager.initCoreEnv(context)
@@ -489,12 +491,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val context = getApplication<Application>()
         val prefs = context.getSharedPreferences("bunker_parser_prefs", Context.MODE_PRIVATE)
         prefs.edit()
-            .putString("github_token", trimmedToken)
+            .remove("github_token")
             .putString("github_repo", cleanRepo)
             .putString("github_branch", cleanBranch)
             .apply()
 
-        _savedGithubToken.value = trimmedToken
+        _savedGithubToken.value = ""
         _savedGithubRepo.value = cleanRepo
         _savedGithubBranch.value = cleanBranch
 
