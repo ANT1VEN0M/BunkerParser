@@ -60,27 +60,12 @@ jobs:
           curl -L -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar
         fi
 
-    - name: Prepare private release signing key
-      env:
-        BUNKER_PARSER_KEYSTORE_BASE64: ${{ secrets.BUNKER_PARSER_KEYSTORE_BASE64 }}
-        BUNKER_PARSER_STORE_PASSWORD: ${{ secrets.BUNKER_PARSER_STORE_PASSWORD }}
-        BUNKER_PARSER_KEY_ALIAS: ${{ secrets.BUNKER_PARSER_KEY_ALIAS }}
-        BUNKER_PARSER_KEY_PASSWORD: ${{ secrets.BUNKER_PARSER_KEY_PASSWORD }}
+    - name: Verify release signing keystore
       run: |
-        for name in BUNKER_PARSER_KEYSTORE_BASE64 BUNKER_PARSER_STORE_PASSWORD BUNKER_PARSER_KEY_ALIAS BUNKER_PARSER_KEY_PASSWORD; do
-          if [ -z "${!name}" ]; then
-            echo "::error::Missing GitHub Actions secret: $name"
-            exit 1
-          fi
-        done
-        KEY_DIR="$RUNNER_TEMP/bunker-signing"
-        mkdir -p "$KEY_DIR"
-        printf '%s' "$BUNKER_PARSER_KEYSTORE_BASE64" | base64 --decode > "$KEY_DIR/bunker.jks"
-        test -s "$KEY_DIR/bunker.jks"
-        echo "BUNKER_PARSER_KEYSTORE_PATH=$KEY_DIR/bunker.jks" >> "$GITHUB_ENV"
-        echo "BUNKER_PARSER_STORE_PASSWORD=$BUNKER_PARSER_STORE_PASSWORD" >> "$GITHUB_ENV"
-        echo "BUNKER_PARSER_KEY_ALIAS=$BUNKER_PARSER_KEY_ALIAS" >> "$GITHUB_ENV"
-        echo "BUNKER_PARSER_KEY_PASSWORD=$BUNKER_PARSER_KEY_PASSWORD" >> "$GITHUB_ENV"
+        if [ ! -s "keystore/bunker.jks" ]; then
+          echo "::error::Release signing keystore is missing. Refusing to publish an unsigned or debug-signed APK."
+          exit 1
+        fi
 
     - name: Build APK with Gradle
       run: |

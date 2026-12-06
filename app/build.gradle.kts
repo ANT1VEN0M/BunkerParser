@@ -21,23 +21,14 @@ android {
         }
     }
 
-    val signingStorePath = System.getenv("BUNKER_PARSER_KEYSTORE_PATH")
-    val signingStorePassword = System.getenv("BUNKER_PARSER_STORE_PASSWORD")
-    val signingKeyAlias = System.getenv("BUNKER_PARSER_KEY_ALIAS")
-    val signingKeyPassword = System.getenv("BUNKER_PARSER_KEY_PASSWORD")
-    val releaseSigningReady = !signingStorePath.isNullOrBlank() &&
-        !signingStorePassword.isNullOrBlank() &&
-        !signingKeyAlias.isNullOrBlank() &&
-        !signingKeyPassword.isNullOrBlank() &&
-        file(signingStorePath).exists()
-
+    val keystoreFile = file("${rootProject.projectDir}/keystore/bunker.jks")
     signingConfigs {
         create("release") {
-            if (releaseSigningReady) {
-                storeFile = file(signingStorePath!!)
-                storePassword = signingStorePassword!!
-                keyAlias = signingKeyAlias!!
-                keyPassword = signingKeyPassword!!
+            if (keystoreFile.exists()) {
+                storeFile = keystoreFile
+                storePassword = "bunkerparser"
+                keyAlias = "bunkerparser"
+                keyPassword = "bunkerparser"
             }
         }
     }
@@ -45,7 +36,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (releaseSigningReady) {
+            if (keystoreFile.exists()) {
                 signingConfig = signingConfigs.getByName("release")
             }
             proguardFiles(
