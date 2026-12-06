@@ -340,8 +340,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
-            if (!CoreNativeManager.isReady()) {
-                CoreNativeManager.initCoreEnv(context)
+            if (!CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)) {
+                _uiEvents.emit("❌ Не удалось запустить Xray Core. Проверьте ресурсы приложения и повторите запуск.")
+                return@launch
             }
             checkEngine.start(
                 items = items,
