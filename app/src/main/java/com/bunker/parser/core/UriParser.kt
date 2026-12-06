@@ -65,7 +65,7 @@ object UriParser {
         var duplicates = 0
 
         for (item in rawList) {
-            val key = "${item.scheme.lowercase()}://${item.host.lowercase()}:${item.port}"
+            val key = buildDeduplicationKey(item)
             if (seen.add(key)) {
                 result.add(item)
             } else {
@@ -73,6 +73,30 @@ object UriParser {
             }
         }
         return ExtractionResult(result, rawList.size, duplicates)
+    }
+
+    // A server can host many different working nodes on the same port.
+    // Deduplicate by the actual connection data, not only host:port.
+    // VMess remarks live inside the Base64 JSON as "ps", so remove that field
+    // to still collapse identical nodes that only have different display names.
+    private fun buildDeduplicationKey(item: CheckItem): String {
+        if (item.scheme.equals("vmess", ignoreCase = true)) {
+            return try {
+                val encoded = item.baseUri.substringAfter("://").substringBefore("#").trim()
+                val decoded = decodeBase64Safe(encoded) ?: return item.baseUri.substringBefore("#")
+                val config = gson.fromJson(decoded, JsonObject::class.java) ?: return item.baseUri.substringBefore("#")
+                config.remove("ps")
+                val normalized = Base64.encodeToString(
+                    gson.toJson(config).toByteArray(Charsets.UTF_8),
+                    Base64.NO_WRAP
+                )
+                "vmess://$normalized"
+            } catch (_: Exception) {
+                item.baseUri.substringBefore("#")
+            }
+        }
+        // baseUri excludes the display-name fragment for VLESS/Trojan/SS/Hy2.
+        return item.baseUri.trim()
     }
 
     fun parseLine(lineNo: Int, rawLine: String): CheckItem? {
