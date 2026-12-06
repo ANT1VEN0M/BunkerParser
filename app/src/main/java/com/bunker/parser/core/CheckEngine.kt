@@ -96,7 +96,7 @@ class CheckEngine {
         if (items.isEmpty()) return@withContext
         stop()
 
-        val allowedPorts = setOf(443, 53, 80, 8443)
+        val allowedPorts = setOf(443, 53)
         val targetItems = if (onlyFactoryPorts) {
             items.filter { it.port in allowedPorts }
         } else {
@@ -110,7 +110,7 @@ class CheckEngine {
                 alive = 0,
                 dead = items.size,
                 isRunning = false,
-                currentBatch = "Отсеяно: ни один узел не использует порты 443 или 53"
+                currentBatch = "Отсеяно: ни один узел не использует порт 443 или 53"
             )
             return@withContext
         }
