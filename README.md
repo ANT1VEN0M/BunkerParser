@@ -1,4 +1,4 @@
-# BUNKER PARSER v1.3.1 ⚡
+# BUNKER PARSER v1.3.2 ⚡
 
 <p align="center">
   <b>Кибернетический автономный парсер и чекер прокси/нод для Android</b><br>
