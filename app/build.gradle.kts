@@ -22,23 +22,22 @@ android {
     }
 
     val keystoreFile = file("${rootProject.projectDir}/keystore/bunker.jks")
+    val signingStorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+    val signingKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
+    val signingKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
     signingConfigs {
         create("release") {
-            if (keystoreFile.exists()) {
-                storeFile = keystoreFile
-                storePassword = "bunkerparser"
-                keyAlias = "bunkerparser"
-                keyPassword = "bunkerparser"
-            }
+            storeFile = keystoreFile
+            storePassword = signingStorePassword.orEmpty()
+            keyAlias = signingKeyAlias.orEmpty()
+            keyPassword = signingKeyPassword.orEmpty()
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (keystoreFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
-            }
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
