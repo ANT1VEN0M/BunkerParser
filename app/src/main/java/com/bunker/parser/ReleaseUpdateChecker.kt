@@ -54,13 +54,28 @@ object ReleaseUpdateChecker {
 
                 if (!newer) return@withContext null
 
-                return@withContext ReleaseUpdate(
-                    latest,
-                    release.optString("html_url").ifBlank {
+                val assets = release.optJSONArray("assets")
+                var apkUrl = ""
+                if (assets != null) {
+                    for (index in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(index) ?: continue
+                        val name = asset.optString("name")
+                        val url = asset.optString("browser_download_url")
+                        if (name.endsWith(".apk", ignoreCase = true) && url.startsWith("https://")) {
+                            apkUrl = url
+                            break
+                        }
+                    }
+                }
+                val downloadUrl = when {
+                    apkUrl.startsWith("https://github.com/") -> "https://ghfast.top/$apkUrl"
+                    apkUrl.isNotBlank() -> apkUrl
+                    else -> release.optString("html_url").ifBlank {
                         "https://github.com/ANT1VEN0M/BunkerParser/releases/latest"
-                    },
-                    release.optString("body")
-                )
+                    }
+                }
+
+                return@withContext ReleaseUpdate(latest, downloadUrl, release.optString("body"))
             } catch (_: Exception) {
                 // Try the next mirror when GitHub is blocked or temporarily unavailable.
             } finally {
