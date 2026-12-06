@@ -3,6 +3,7 @@ package com.bunker.parser.core
 import android.content.Context
 import android.provider.Settings
 import android.util.Base64
+import android.util.Log
 import go.Seq
 import libv2ray.Libv2ray
 import java.io.File
@@ -15,24 +16,30 @@ object CoreNativeManager {
 
     fun isReady(): Boolean = initialized.get()
 
-    fun initCoreEnv(context: Context) {
-        if (initialized.get()) return
-        synchronized(initLock) {
-            if (initialized.get()) return
-            try {
-                Seq.setContext(context.applicationContext)
-                val assetDir = File(context.filesDir, "xray_assets")
-                if (!assetDir.exists()) assetDir.mkdirs()
+    fun initCoreEnv(context: Context): Boolean {
+        if (initialized.get()) return true
+        return synchronized(initLock) {
+            if (initialized.get()) {
+                true
+            } else {
+                try {
+                    Seq.setContext(context.applicationContext)
+                    val assetDir = File(context.filesDir, "xray_assets")
+                    if (!assetDir.exists()) assetDir.mkdirs()
 
-                copyAssetSafely(context, "geoip.dat", File(assetDir, "geoip.dat"))
-                copyAssetSafely(context, "geosite.dat", File(assetDir, "geosite.dat"))
-                copyAssetSafely(context, "geoip-only-cn-private.dat", File(assetDir, "geoip-only-cn-private.dat"))
+                    copyAssetSafely(context, "geoip.dat", File(assetDir, "geoip.dat"))
+                    copyAssetSafely(context, "geosite.dat", File(assetDir, "geosite.dat"))
+                    copyAssetSafely(context, "geoip-only-cn-private.dat", File(assetDir, "geoip-only-cn-private.dat"))
 
-                val deviceId = getDeviceIdForXUDP(context)
-                Libv2ray.initCoreEnv(assetDir.absolutePath, deviceId)
-                initialized.set(true)
-            } catch (e: Throwable) {
-                initialized.set(false)
+                    val deviceId = getDeviceIdForXUDP(context)
+                    Libv2ray.initCoreEnv(assetDir.absolutePath, deviceId)
+                    initialized.set(true)
+                    true
+                } catch (e: Throwable) {
+                    initialized.set(false)
+                    Log.e("BunkerParser", "Xray Core initialization failed", e)
+                    false
+                }
             }
         }
     }
