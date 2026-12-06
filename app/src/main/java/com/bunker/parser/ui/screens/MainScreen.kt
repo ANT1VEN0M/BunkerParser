@@ -79,6 +79,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bunker.parser.model.ParseMode
@@ -1315,11 +1316,13 @@ fun MainScreen(
                         )
 
                         Text("GitHub Token (PAT):", color = Color(0xFFA855F7), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("Токен скрыт и не сохраняется на устройстве.", color = TextMuted, fontSize = 10.sp)
                         OutlinedTextField(
                             value = githubTokenText,
                             onValueChange = { githubTokenText = it },
                             placeholder = { Text("ghp_...", color = TextMuted, fontSize = 11.sp) },
                             singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = TextPrimary,

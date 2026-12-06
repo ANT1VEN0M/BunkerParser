@@ -85,24 +85,6 @@ class CheckEngine {
         }
     }
 
-    private fun probeUdpPing(host: String, port: Int, timeoutMs: Int): Long {
-        val inetAddr = resolveHostSafely(host) ?: return -1L
-        val started = System.currentTimeMillis()
-        var socket: java.net.DatagramSocket? = null
-        return try {
-            socket = java.net.DatagramSocket()
-            socket.soTimeout = timeoutMs
-            val dummy = ByteArray(16)
-            val packet = java.net.DatagramPacket(dummy, dummy.size, inetAddr, port)
-            socket.send(packet)
-            System.currentTimeMillis() - started
-        } catch (_: Throwable) {
-            -1L
-        } finally {
-            try { socket?.close() } catch (_: Throwable) {}
-        }
-    }
-
     suspend fun start(
         items: List<CheckItem>,
         mode: ParseMode,
@@ -191,24 +173,21 @@ class CheckEngine {
                         val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1200, 3500)
 
                         if (configJson != null) {
-                            // ── ШАГ 1: Адаптивный TCP pre-check под мобильные сети ──
+                            // TCP is only a fast pre-filter. UDP-based Hy2 must still reach the core test.
                             val preTcp = probeTcpPing(item.host, item.port, tcpTimeout)
                             val isDomain = item.host.contains(".") && !item.host.all { it.isDigit() || it == '.' }
+                            val isHy2 = item.scheme in listOf("hysteria2", "hy2")
 
-                            if (preTcp > 0 || isDomain) {
+                            if (preTcp > 0 || isDomain || isHy2) {
                                 val pings = mutableListOf<Long>()
                                 if (preTcp > 0) pings.add(preTcp)
 
                                 if (mode == ParseMode.BS) {
-                                    // ── БС РЕЖИМ (Белый список / Заводы): проверка сервисов RU + Выход в сеть ──
-                                    val yaPing = CoreNativeManager.measureOutboundDelay(configJson, "https://ya.ru/")
-                                    if (yaPing > 0) {
-                                        isAlive = true
-                                        services.add("YA")
-                                        pings.add(yaPing)
-                                    }
-
+                                    // БС: четыре целевых проверки — YA, VK, TG и внешний HTTP 204.
                                     coroutineScope {
+                                        val yaDef = async(Dispatchers.IO) {
+                                            CoreNativeManager.measureOutboundDelay(configJson, "https://ya.ru/")
+                                        }
                                         val vkDef = async(Dispatchers.IO) {
                                             CoreNativeManager.measureOutboundDelay(configJson, "https://vk.com/robots.txt")
                                         }
@@ -219,120 +198,63 @@ class CheckEngine {
                                             CoreNativeManager.measureOutboundDelay(configJson, "https://www.gstatic.com/generate_204")
                                         }
 
-                                        val vkPing = vkDef.await()
-                                        if (vkPing > 0) {
-                                            isAlive = true
-                                            services.add("VK")
-                                            pings.add(vkPing)
+                                        val checks = listOf(
+                                            "YA" to yaDef.await(),
+                                            "VK" to vkDef.await(),
+                                            "TG" to tgDef.await(),
+                                            "204" to intlDef.await()
+                                        )
+                                        for ((tag, ping) in checks) {
+                                            if (ping > 0) {
+                                                services.add(tag)
+                                                pings.add(ping)
+                                            }
                                         }
-
-                                        val tgPing = tgDef.await()
-                                        if (tgPing > 0) {
-                                            isAlive = true
-                                            services.add("TG")
-                                            pings.add(tgPing)
-                                        }
-
-                                        val intlPing = intlDef.await()
-                                        if (intlPing > 0) {
-                                            isAlive = true
-                                            services.add("204")
-                                            pings.add(intlPing)
-                                        }
-                                    }
-
-                                    if (pings.isNotEmpty()) {
-                                        finalPing = pings.average().toLong()
                                     }
                                 } else {
-                                    // ── МИКС / ЧС РЕЖИМ: Первичный тест через gstatic HTTP 204 (не блокируется ТСПУ) ──
-                                    val fast204 = CoreNativeManager.measureOutboundDelay(
-                                        configJson,
-                                        "https://www.gstatic.com/generate_204"
-                                    )
-
-                                    if (fast204 > 0) {
-                                        isAlive = true
-                                        services.add("204")
-                                        pings.add(fast204)
-
-                                        // Параллельный запуск сервисов (YouTube, Telegram, GPT)
-                                        coroutineScope {
-                                            val ytDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://www.youtube.com/generate_204")
-                                            }
-                                            val tgDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
-                                            }
-                                            val gptDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://chatgpt.com/robots.txt")
-                                            }
-
-                                            val ytPing = ytDef.await()
-                                            if (ytPing > 0) {
-                                                services.add("YT")
-                                                pings.add(ytPing)
-                                            }
-                                            val tgPing = tgDef.await()
-                                            if (tgPing > 0) {
-                                                services.add("TG")
-                                                pings.add(tgPing)
-                                            }
-                                            val gptPing = gptDef.await()
-                                            if (gptPing > 0) {
-                                                services.add("GPT")
-                                                pings.add(gptPing)
-                                            }
+                                    // MIX / ЧС: HTTP 204 is only a baseline, not one of the four target services.
+                                    coroutineScope {
+                                        val baselineDef = async(Dispatchers.IO) {
+                                            CoreNativeManager.measureOutboundDelay(configJson, "https://www.gstatic.com/generate_204")
                                         }
-                                        finalPing = pings.average().toLong()
-                                    } else {
-                                        // Запасной канал: проверка Cloudflare 204 и Telegram
-                                        coroutineScope {
-                                            val cfDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://cp.cloudflare.com/generate_204")
-                                            }
-                                            val tgDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
-                                            }
+                                        val ytDef = async(Dispatchers.IO) {
+                                            CoreNativeManager.measureOutboundDelay(configJson, "https://www.youtube.com/generate_204")
+                                        }
+                                        val tgDef = async(Dispatchers.IO) {
+                                            CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
+                                        }
+                                        val gptDef = async(Dispatchers.IO) {
+                                            CoreNativeManager.measureOutboundDelay(configJson, "https://chatgpt.com/robots.txt")
+                                        }
+                                        val gemDef = async(Dispatchers.IO) {
+                                            CoreNativeManager.measureOutboundDelay(configJson, "https://gemini.google.com/robots.txt")
+                                        }
 
-                                            val cfPing = cfDef.await()
-                                            val tgPing = tgDef.await()
+                                        val baselinePing = baselineDef.await()
+                                        if (baselinePing > 0) pings.add(baselinePing)
 
-                                            if (tgPing > 0) {
-                                                isAlive = true
-                                                services.add("TG")
-                                                pings.add(tgPing)
-                                            }
-
-                                            if (cfPing > 0) {
-                                                isAlive = true
-                                                services.add("CF")
-                                                pings.add(cfPing)
-                                            }
-
-                                            if (pings.isNotEmpty()) {
-                                                finalPing = pings.average().toLong()
+                                        val checks = listOf(
+                                            "YT" to ytDef.await(),
+                                            "TG" to tgDef.await(),
+                                            "GPT" to gptDef.await(),
+                                            "GEM" to gemDef.await()
+                                        )
+                                        for ((tag, ping) in checks) {
+                                            if (ping > 0) {
+                                                services.add(tag)
+                                                pings.add(ping)
                                             }
                                         }
                                     }
                                 }
-                            }
-                        } else if (item.scheme in listOf("hysteria2", "hy2")) {
-                            val hyPing = probeTcpPing(item.host, item.port, tcpTimeout)
-                            if (hyPing > 0) {
-                                isAlive = true
-                                finalPing = hyPing
-                                services.add("HY2")
-                            } else {
-                                val udpPing = probeUdpPing(item.host, item.port, tcpTimeout)
-                                if (udpPing > 0) {
-                                    isAlive = true
-                                    finalPing = udpPing
-                                    services.add("HY2")
+
+                                isAlive = services.isNotEmpty()
+                                if (pings.isNotEmpty()) {
+                                    finalPing = pings.average().toLong()
                                 }
                             }
                         }
-
+                        
                         // УСЛОВИЕ ПРОХОЖДЕНИЯ:
                         val passesFilter = isAlive && services.isNotEmpty() && (
                             services.size >= minServices || (services.contains("TUNNEL") && minServices <= 1)
