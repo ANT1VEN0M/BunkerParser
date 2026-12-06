@@ -21,6 +21,11 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
     steps:
     - name: Checkout code
@@ -51,12 +56,15 @@ jobs:
           curl -L -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar
         fi
 
-    - name: Verify release signing keystore
+    - name: Restore release signing keystore from GitHub Secrets
       run: |
-        if [ ! -s "keystore/bunker.jks" ]; then
-          echo "::error::Release signing keystore is missing. Refusing to publish an unsigned or debug-signed APK."
+        if [ -z "$ANDROID_KEYSTORE_BASE64" ] || [ -z "$ANDROID_KEYSTORE_PASSWORD" ] || [ -z "$ANDROID_KEY_ALIAS" ] || [ -z "$ANDROID_KEY_PASSWORD" ]; then
+          echo "::error::Configure ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD repository secrets."
           exit 1
         fi
+        mkdir -p keystore
+        printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > keystore/bunker.jks
+        test -s keystore/bunker.jks || { echo "::error::Keystore restore failed."; exit 1; }
 
     - name: Build APK with Gradle
       run: |
