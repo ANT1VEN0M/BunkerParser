@@ -51,6 +51,13 @@ jobs:
           curl -L -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar
         fi
 
+    - name: Verify release signing keystore
+      run: |
+        if [ ! -s "keystore/bunker.jks" ]; then
+          echo "::error::Release signing keystore is missing. Refusing to publish an unsigned or debug-signed APK."
+          exit 1
+        fi
+
     - name: Build APK with Gradle
       run: |
         echo "sdk.dir=${ANDROID_HOME}" > local.properties
