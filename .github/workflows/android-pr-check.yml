@@ -32,8 +32,15 @@ jobs:
         run: |
           mkdir -p app/libs
           curl -fsSL -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar
-      - name: Compile debug Kotlin
+      - name: Build debug APK
         run: |
           chmod +x gradlew
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew :app:compileDebugKotlin --no-daemon
+          ./gradlew :app:assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m"
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: BunkerParser-debug-${{ github.sha }}
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
