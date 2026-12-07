@@ -1,3 +1,6 @@
+import java.net.URL
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -74,18 +77,18 @@ android {
 // Pinned native Mihomo Android core. SHA-256 is checked before Gradle consumes the AAR.
 val mihomoVersion = "0.3.14"
 val mihomoAar = layout.projectDirectory.file("libs/libmihomo-android-v$mihomoVersion.aar")
-val downloadMihomoAar by tasks.registering {
+val downloadMihomoAar = tasks.register("downloadMihomoAar") {
     outputs.file(mihomoAar)
     doLast {
         val target = mihomoAar.asFile
         if (!target.exists() || target.length() == 0L) {
             target.parentFile.mkdirs()
             val url = "https://github.com/oviron/libmihomo-android/releases/download/v$mihomoVersion/libmihomo-android-v$mihomoVersion.aar"
-            java.net.URL(url).openStream().use { input ->
+            URL(url).openStream().use { input ->
                 target.outputStream().use { output -> input.copyTo(output) }
             }
         }
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val digest = MessageDigest.getInstance("SHA-256")
             .digest(target.readBytes()).joinToString("") { "%02x".format(it) }
         check(digest == "7c3a68a4ef9afcb5018e167dc70fba7485652d0a0e29ba006703cf00fed9e230") {
             "Mihomo AAR SHA-256 mismatch; refusing to build"
