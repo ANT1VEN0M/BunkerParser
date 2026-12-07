@@ -395,15 +395,14 @@ class CheckEngine {
                             if (passes) {
                                 alive++
                                 val ping = successful.values.average().toLong()
-                                val (countryCode, countryName) = GeoIpManager.resolveCountry(item)
                                 verified += CheckResult(
                                     item = item,
                                     ok = true,
                                     speedMs = ping,
                                     tags = tags,
-                                    countryCode = countryCode,
-                                    countryName = countryName,
-                                    flag = GeoIpManager.getFlagEmoji(countryCode)
+                                    countryCode = "",
+                                    countryName = "Планета 🌐",
+                                    flag = "🌐"
                                 )
                             } else {
                                 dead++
@@ -424,6 +423,17 @@ class CheckEngine {
                         _results.value = verified.toList().sortedBy { it.speedMs }
                     }
                 )
+                // GeoIP lookup is suspendable, so resolve countries after the non-suspending batch callback.
+                for (index in verified.indices) {
+                    val result = verified[index]
+                    val (countryCode, countryName) = GeoIpManager.resolveCountry(result.item)
+                    verified[index] = result.copy(
+                        countryCode = countryCode,
+                        countryName = countryName,
+                        flag = GeoIpManager.getFlagEmoji(countryCode)
+                    )
+                }
+                _results.value = verified.toList().sortedBy { it.speedMs }
                 publishFormattedResults(verified, Any(), mode)
                 _stats.value = _stats.value.copy(
                     processed = items.size,
