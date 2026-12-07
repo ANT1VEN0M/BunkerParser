@@ -127,6 +127,51 @@ fun ConfigCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
+            // Quality passport: transparent score from tested services and measured latency.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text(
+                        text = "ОЦЕНКА ПО РЕЗУЛЬТАТАМ ПРОВЕРКИ",
+                        color = TextMuted,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.7.sp
+                    )
+                    Text(
+                        text = result.qualityLabel,
+                        color = when {
+                            result.qualityScore >= 85 -> NeonGreen
+                            result.qualityScore >= 65 -> NeonCyan
+                            result.qualityScore >= 40 -> NeonAmber
+                            else -> NeonRed
+                        },
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color(0xFF202020))
+                        .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(7.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = "${result.qualityScore}/100",
+                        color = TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
             // Service chips (Smart detection: RU/BS vs Global/MIX)
             Row(
                 modifier = Modifier.fillMaxWidth(),
