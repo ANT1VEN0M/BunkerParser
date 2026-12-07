@@ -100,7 +100,6 @@ object MihomoNativeManager {
             }
             val byNode = validIndices.associateWith { mutableMapOf<String, Long>() }
             delayRows.forEach { row ->
-                val serviceIndex = services.indexOfFirst { it.tag == row.url || it.url == row.url }
                 // Mihomo reports the test URL on each row; resolve by URL, not group order.
                 val service = services.firstOrNull { it.url == row.url }
                 val nodeIndex = row.name.removePrefix("BK-").toIntOrNull()?.minus(1)
@@ -250,7 +249,7 @@ ${names.joinToString("\n") { "    - '$it'" }}
                 put("name", tag)
                 put("type", if (protocol == "shadowsocks") "ss" else protocol)
                 put("server", server.get("address")?.asString)
-                put("port", server.get("port")?.asString)
+                lines += "  port: ${server.get("port")?.asInt ?: return null}"
                 when (protocol) {
                     "vless" -> {
                         put("uuid", user?.get("id")?.asString)
