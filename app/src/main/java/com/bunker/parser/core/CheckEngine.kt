@@ -383,7 +383,7 @@ class CheckEngine {
                     timeoutMs = (timeoutSec * 1000).toInt(),
                     beforeBatch = {
                         while (isPausedFlag.get() && isRunningFlag.get()) delay(200)
-                        ensureActive()
+                        currentCoroutineContext().ensureActive()
                         if (!isRunningFlag.get()) throw CancellationException("Проверка остановлена")
                     },
                     onBatch = { batch, done ->
