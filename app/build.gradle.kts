@@ -94,7 +94,7 @@ val downloadMihomoAar by tasks.registering {
 }
 
 dependencies {
-    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
+    implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("libv2ray.aar", "*.jar"))))
     implementation(files(mihomoAar).builtBy(downloadMihomoAar))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)

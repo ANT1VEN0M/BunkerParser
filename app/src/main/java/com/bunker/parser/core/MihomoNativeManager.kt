@@ -58,7 +58,7 @@ object MihomoNativeManager {
         var completed = 0
         items.chunked(BATCH_SIZE).forEachIndexed { batchIndex, batch ->
             beforeBatch()
-            val yaml = buildProfile(batch, services)
+            val (yaml, validIndices) = buildProfile(batch, services)
             File(home, "config.yaml").writeText(yaml, Charsets.UTF_8)
 
             val initJson = JsonObject().apply {
@@ -98,7 +98,7 @@ object MihomoNativeManager {
             } else {
                 gson.fromJson(delaysJson, Array<DelayRow>::class.java).toList()
             }
-            val byNode = batch.indices.associateWith { mutableMapOf<String, Long>() }
+            val byNode = validIndices.associateWith { mutableMapOf<String, Long>() }
             delayRows.forEach { row ->
                 val serviceIndex = services.indexOfFirst { it.tag == row.url || it.url == row.url }
                 // Mihomo reports the test URL on each row; resolve by URL, not group order.
@@ -167,15 +167,19 @@ object MihomoNativeManager {
     private fun buildProfile(
         items: List<com.bunker.parser.model.CheckItem>,
         services: List<Service>
-    ): String {
+    ): Pair<String, List<Int>> {
+        val validIndices = mutableListOf<Int>()
         val proxies = mutableListOf<String>()
         items.forEachIndexed { index, item ->
             val tag = "BK-%05d".format(Locale.US, index + 1)
             val yaml = proxyYaml(item.rawUri, tag)
-            if (yaml != null) proxies += yaml
+            if (yaml != null) {
+                validIndices += index
+                proxies += yaml
+            }
         }
         require(proxies.isNotEmpty()) { "В этой пачке нет конфигов, поддерживаемых Mihomo" }
-        val names = items.indices.map { "BK-%05d".format(Locale.US, it + 1) }
+        val names = validIndices.map { "BK-%05d".format(Locale.US, it + 1) }
         val groups = services.mapIndexed { index, service ->
             """
 - name: 'BUNKER-SVC-$index'
@@ -189,7 +193,7 @@ object MihomoNativeManager {
 ${names.joinToString("\n") { "    - '$it'" }}
 """.trim()
         }
-        return buildString {
+        val profile = buildString {
             appendLine("mixed-port: 0")
             appendLine("allow-lan: false")
             appendLine("mode: global")
@@ -202,6 +206,7 @@ ${names.joinToString("\n") { "    - '$it'" }}
             appendLine("proxy-groups:")
             groups.forEach { appendLine(it) }
         }
+        return profile to validIndices
     }
 
     private fun proxyYaml(uri: String, tag: String): String? {
@@ -222,7 +227,7 @@ ${names.joinToString("\n") { "    - '$it'" }}
                 put("name", tag)
                 put("type", "hysteria2")
                 put("server", server.get("address")?.asString)
-                put("port", server.get("port")?.asString)
+                lines += "  port: ${server.get("port")?.asInt ?: return null}"
                 val hy = stream.getAsJsonObject("hysteriaSettings")
                 put("password", hy.get("auth")?.asString)
                 val tls = stream.getAsJsonObject("tlsSettings")
@@ -254,7 +259,7 @@ ${names.joinToString("\n") { "    - '$it'" }}
                     }
                     "vmess" -> {
                         put("uuid", user?.get("id")?.asString)
-                        put("alterId", user?.get("alterId")?.asString ?: "0")
+                        lines += "  alterId: ${user?.get("alterId")?.asInt ?: 0}"
                         put("cipher", user?.get("security")?.asString ?: "auto")
                     }
                     "trojan" -> put("password", server.get("password")?.asString)
