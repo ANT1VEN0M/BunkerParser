@@ -1,4 +1,4 @@
-# BUNKER PARSER v1.3.2 ⚡
+# BUNKER PARSER v1.3.3 ⚡
 
 <p align="center">
   <b>Кибернетический автономный парсер и чекер прокси/нод для Android</b><br>
@@ -8,6 +8,10 @@
 ---
 
 ## ⚡ Особенности
+
+- 🧠 **Два независимых движка проверки**: Xray (по умолчанию) и встроенный нативный Mihomo/Clash Meta. Mihomo проверяет узлы пакетно по выбранным сервисам; Xray остаётся без изменений.
+- 📜 **Лицензия**: приложение с интегрированным Mihomo распространяется на условиях GPL-3.0. См. `LICENSE` и `THIRD_PARTY_NOTICES.md`.
+
 
 - 🚀 **100% Standalone на Android**: Не требует Termux, Python, root-прав или сторонних утилит. Всё работает прямо в телефоне.
 - 🎯 **3 Режима работы**:
@@ -36,6 +40,7 @@
 - **Сеть**: OkHttp 5.5 + сокеты TCP/TLS
 - **Асинхронность**: Kotlin Coroutines & Flow
 - **Минимальная версия Android**: Android 8.0 (API 26+)
+- **Ядро Mihomo**: libmihomo-android v0.3.14 / mihomo v1.19.34 (arm64-v8a, armeabi-v7a, x86_64)
 - **Целевая версия Android**: Android 17 (API 37)
 
 ---

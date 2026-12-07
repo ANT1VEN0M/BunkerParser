@@ -11,13 +11,13 @@ android {
         applicationId = "com.bunker.parser"
         minSdk = 26
         targetSdk = 37
-        versionCode = 15
-        versionName = "1.3.2"
+        versionCode = 16
+        versionName = "1.3.3"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         ndk {
-            abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86"))
+            abiFilters.addAll(listOf("arm64-v8a", "armeabi-v7a", "x86_64"))
         }
     }
 
@@ -70,8 +70,32 @@ android {
     }
 }
 
+
+// Pinned native Mihomo Android core. SHA-256 is checked before Gradle consumes the AAR.
+val mihomoVersion = "0.3.14"
+val mihomoAar = layout.projectDirectory.file("libs/libmihomo-android-v$mihomoVersion.aar")
+val downloadMihomoAar by tasks.registering {
+    outputs.file(mihomoAar)
+    doLast {
+        val target = mihomoAar.asFile
+        if (!target.exists() || target.length() == 0L) {
+            target.parentFile.mkdirs()
+            val url = "https://github.com/oviron/libmihomo-android/releases/download/v$mihomoVersion/libmihomo-android-v$mihomoVersion.aar"
+            java.net.URL(url).openStream().use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(target.readBytes()).joinToString("") { "%02x".format(it) }
+        check(digest == "7c3a68a4ef9afcb5018e167dc70fba7485652d0a0e29ba006703cf00fed9e230") {
+            "Mihomo AAR SHA-256 mismatch; refusing to build"
+        }
+    }
+}
+
 dependencies {
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.aar", "*.jar"))))
+    implementation(files(mihomoAar).builtBy(downloadMihomoAar))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(platform(libs.androidx.compose.bom))
@@ -88,3 +112,6 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.coil.compose)
 }
+
+// Ensure the verified native AAR exists before Android resolves the app dependencies.
+tasks.named("preBuild") { dependsOn(downloadMihomoAar) }

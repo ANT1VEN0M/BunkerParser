@@ -1,5 +1,7 @@
 package com.bunker.parser.core
 
+import android.content.Context
+import com.bunker.parser.model.CheckCore
 import com.bunker.parser.model.CheckItem
 import com.bunker.parser.model.CheckResult
 import com.bunker.parser.model.CheckerStats
@@ -91,7 +93,9 @@ class CheckEngine {
         minServices: Int = 1,
         workers: Int = 32,
         timeoutSec: Float = 2.5f,
-        onlyFactoryPorts: Boolean = false
+        onlyFactoryPorts: Boolean = false,
+        core: CheckCore = CheckCore.XRAY,
+        context: Context? = null
     ) = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext
         stop()
@@ -112,6 +116,13 @@ class CheckEngine {
                 isRunning = false,
                 currentBatch = "Отсеяно: ни один узел не использует порт 443 или 53"
             )
+            return@withContext
+        }
+
+        if (core == CheckCore.MIHOMO) {
+            val appContext = context?.applicationContext
+                ?: throw IllegalArgumentException("Для Mihomo нужен Android Context")
+            startMihomo(targetItems, mode, minServices, timeoutSec, appContext)
             return@withContext
         }
 
@@ -337,6 +348,100 @@ class CheckEngine {
                 isPaused = false,
                 currentBatch = "Проверка завершена! Отобрано ${verifiedList.size} реальных рабочих узлов"
             )
+        }
+    }
+
+    private suspend fun startMihomo(
+        items: List<CheckItem>,
+        mode: ParseMode,
+        minServices: Int,
+        timeoutSec: Float,
+        context: Context
+    ) {
+        isRunningFlag.set(true)
+        isPausedFlag.set(false)
+        _results.value = emptyList()
+        val verified = mutableListOf<CheckResult>()
+        val startedAt = System.currentTimeMillis()
+        var processed = 0
+        var alive = 0
+        var dead = 0
+        _stats.value = CheckerStats(
+            total = items.size,
+            processed = 0,
+            alive = 0,
+            dead = 0,
+            isRunning = true,
+            currentBatch = "Запуск нативного Mihomo · пакетная проверка"
+        )
+        engineJob = CoroutineScope(Dispatchers.IO).launch {
+            try {
+                MihomoNativeManager.checkAll(
+                    context = context,
+                    items = items,
+                    mode = mode,
+                    timeoutMs = (timeoutSec * 1000).toInt(),
+                    beforeBatch = {
+                        while (isPausedFlag.get() && isRunningFlag.get()) delay(200)
+                        ensureActive()
+                        if (!isRunningFlag.get()) throw CancellationException("Проверка остановлена")
+                    },
+                    onBatch = { batch, done ->
+                        batch.forEach { node ->
+                            val item = items[node.index]
+                            val successful = node.delays.filterValues { it > 0L }
+                            val tags = successful.keys.toList()
+                            val passes = tags.isNotEmpty() && tags.size >= minServices
+                            if (passes) {
+                                alive++
+                                val ping = successful.values.average().toLong()
+                                val (countryCode, countryName) = GeoIpManager.resolveCountry(item)
+                                verified += CheckResult(
+                                    item = item,
+                                    ok = true,
+                                    speedMs = ping,
+                                    tags = tags,
+                                    countryCode = countryCode,
+                                    countryName = countryName,
+                                    flag = GeoIpManager.getFlagEmoji(countryCode)
+                                )
+                            } else {
+                                dead++
+                            }
+                        }
+                        processed = done
+                        val elapsed = ((System.currentTimeMillis() - startedAt) / 1000f).coerceAtLeast(0.1f)
+                        _stats.value = CheckerStats(
+                            total = items.size,
+                            processed = processed,
+                            alive = alive,
+                            dead = dead,
+                            ratePerSec = processed / elapsed,
+                            isRunning = isRunningFlag.get(),
+                            isPaused = isPausedFlag.get(),
+                            currentBatch = "Mihomo · обработано $processed из ${items.size}"
+                        )
+                        _results.value = verified.toList().sortedBy { it.speedMs }
+                    }
+                )
+                publishFormattedResults(verified, Any(), mode)
+                _stats.value = _stats.value.copy(
+                    processed = items.size,
+                    alive = verified.size,
+                    dead = items.size - verified.size,
+                    isRunning = false,
+                    isPaused = false,
+                    currentBatch = "Mihomo завершил проверку · найдено ${verified.size} рабочих нод"
+                )
+            } catch (cancelled: CancellationException) {
+                _stats.value = _stats.value.copy(isRunning = false, isPaused = false, currentBatch = "Проверка Mihomo остановлена")
+                throw cancelled
+            } catch (error: Throwable) {
+                _stats.value = _stats.value.copy(isRunning = false, isPaused = false, currentBatch = "Ошибка Mihomo: ${error.message ?: "неизвестная ошибка"}")
+            } finally {
+                isRunningFlag.set(false)
+                isPausedFlag.set(false)
+            }
         }
     }
 

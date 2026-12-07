@@ -15,6 +15,7 @@ import com.bunker.parser.core.CheckEngine
 import com.bunker.parser.core.CoreNativeManager
 import com.bunker.parser.core.UriParser
 import com.bunker.parser.model.BunkerCloudFeed
+import com.bunker.parser.model.CheckCore
 import com.bunker.parser.model.CheckItem
 import com.bunker.parser.model.CheckResult
 import com.bunker.parser.model.CheckerStats
@@ -40,6 +41,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val checkEngine = CheckEngine()
 
     private val _selectedMode = MutableStateFlow(ParseMode.MIX)
+
+    private val _selectedCore = MutableStateFlow(CheckCore.XRAY)
+    val selectedCore: StateFlow<CheckCore> = _selectedCore.asStateFlow()
+
+    fun setCore(core: CheckCore) { _selectedCore.value = core }
     val selectedMode: StateFlow<ParseMode> = _selectedMode.asStateFlow()
 
     private val _minServices = MutableStateFlow(1)
@@ -340,7 +346,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
-            if (!CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)) {
+            if (_selectedCore.value == CheckCore.XRAY && !CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)) {
                 _uiEvents.emit("❌ Не удалось запустить Xray Core. Проверьте ресурсы приложения и повторите запуск.")
                 return@launch
             }
@@ -350,7 +356,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 minServices = _minServices.value,
                 workers = _workers.value,
                 timeoutSec = _timeoutSeconds.value,
-                onlyFactoryPorts = _onlyFactoryPorts.value
+                onlyFactoryPorts = _onlyFactoryPorts.value,
+                core = _selectedCore.value,
+                context = context
             )
         }
     }

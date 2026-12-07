@@ -82,6 +82,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bunker.parser.model.CheckCore
 import com.bunker.parser.model.ParseMode
 import com.bunker.parser.ui.components.AnalyticsBlock
 import com.bunker.parser.ui.components.ConfigCard
@@ -108,6 +109,7 @@ fun MainScreen(
 ) {
     val context = LocalContext.current
     val selectedMode by viewModel.selectedMode.collectAsState()
+    val selectedCore by viewModel.selectedCore.collectAsState()
     val minServices by viewModel.minServices.collectAsState()
     val strictAll4 by viewModel.strictAll4.collectAsState()
     val workers by viewModel.workers.collectAsState()
@@ -563,6 +565,44 @@ fun MainScreen(
                             color = BunkerCardBorder,
                             modifier = Modifier.padding(vertical = 10.dp)
                         )
+
+                        Text(
+                            text = "ЯДРО ПРОВЕРКИ",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            CheckCore.entries.forEach { core ->
+                                val active = selectedCore == core
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(if (active) Color(0xFF2A0A0E) else Color(0xFF141414))
+                                        .border(1.dp, if (active) Color(0xFFDC2626) else Color(0xFF282828), RoundedCornerShape(9.dp))
+                                        .clickable { viewModel.setCore(core) }
+                                        .padding(vertical = 11.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (core == CheckCore.XRAY) "⚡ Xray" else "🌐 Mihomo",
+                                        color = if (active) Color.White else TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (selectedCore == CheckCore.MIHOMO) "Нативная пакетная проверка через Clash Meta" else "Параллельная проверка через Xray Core",
+                            color = TextMuted,
+                            fontSize = 10.sp
+                        )
+                        HorizontalDivider(color = BunkerCardBorder, modifier = Modifier.padding(vertical = 10.dp))
 
                         // Strict 4/4 Toggle
                         Row(
