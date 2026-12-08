@@ -27,7 +27,7 @@ object MihomoNativeManager {
     private const val BATCH_SIZE = 100
     private val gson = com.google.gson.Gson()
 
-    private data class Service(val tag: String, val url: String)
+    private data class Service(val tag: String, val url: String, val expectedStatus: String)
 
     suspend fun checkAll(
         context: Context,
@@ -40,17 +40,17 @@ object MihomoNativeManager {
         ensureLoaded(context)
         val services = if (mode == com.bunker.parser.model.ParseMode.BS) {
             listOf(
-                Service("YA", "https://ya.ru/"),
-                Service("VK", "https://vk.com/robots.txt"),
-                Service("TG", "https://telegram.org/"),
-                Service("204", "https://www.gstatic.com/generate_204")
+                Service("YA", "https://ya.ru/", "200-399"),
+                Service("VK", "https://vk.com/robots.txt", "200-399"),
+                Service("TG", "https://telegram.org/", "200-399"),
+                Service("204", "https://www.gstatic.com/generate_204", "204")
             )
         } else {
             listOf(
-                Service("YT", "https://www.youtube.com/generate_204"),
-                Service("TG", "https://telegram.org/"),
-                Service("GPT", "https://chatgpt.com/"),
-                Service("GEM", "https://gemini.google.com/")
+                Service("YT", "https://www.youtube.com/generate_204", "204"),
+                Service("TG", "https://telegram.org/", "200-399"),
+                Service("GPT", "https://chatgpt.com/", "200-399"),
+                Service("GEM", "https://gemini.google.com/", "200-399")
             )
         }
 
@@ -73,38 +73,35 @@ object MihomoNativeManager {
                 throw IllegalStateException("Mihomo не загрузил профиль: $setupError")
             }
 
-            val groupNames = JsonArray().apply {
-                services.forEachIndexed { index, _ -> add("BUNKER-SVC-$index") }
-            }
-            val payload = JsonObject().apply {
-                add("group-names", groupNames)
-                addProperty("test-url", services.first().url)
-                addProperty("timeout", timeoutMs.coerceIn(1500, 10000))
-            }
-            val raw = invokeAction(
-                JsonObject().apply {
-                    addProperty("id", "bunker-check-$batchIndex")
-                    addProperty("method", "testGroups")
-                    addProperty("data", payload.toString())
-                }.toString()
-            )
-            val root = JsonParser.parseString(raw).asJsonObject
-            if (root.get("code")?.asInt != 0) {
-                throw IllegalStateException("Mihomo проверка завершилась ошибкой: ${root.get("data")}")
-            }
-            val delaysJson = root.get("data")?.asString.orEmpty()
-            val delayRows = if (delaysJson.isBlank()) {
-                emptyList()
-            } else {
-                gson.fromJson(delaysJson, Array<DelayRow>::class.java).toList()
-            }
             val byNode = validIndices.associateWith { mutableMapOf<String, Long>() }
-            delayRows.forEach { row ->
-                // Mihomo reports the test URL on each row; resolve by URL, not group order.
-                val service = services.firstOrNull { it.url == row.url }
-                val nodeIndex = row.name.removePrefix("BK-").toIntOrNull()?.minus(1)
-                if (service != null && nodeIndex != null && nodeIndex in batch.indices) {
-                    byNode[nodeIndex]?.set(service.tag, row.value.toLong())
+            // Test every service with its own URL. A single shared test-url made all
+            // groups probe the first service and could mark blocked services as working.
+            services.forEachIndexed { serviceIndex, service ->
+                val payload = JsonObject().apply {
+                    add("group-names", JsonArray().apply { add("BUNKER-SVC-$serviceIndex") })
+                    addProperty("test-url", service.url)
+                    addProperty("timeout", timeoutMs.coerceIn(1500, 10000))
+                }
+                val raw = invokeAction(
+                    JsonObject().apply {
+                        addProperty("id", "bunker-check-$batchIndex-$serviceIndex")
+                        addProperty("method", "testGroups")
+                        addProperty("data", payload.toString())
+                    }.toString()
+                )
+                val root = JsonParser.parseString(raw).asJsonObject
+                if (root.get("code")?.asInt != 0) {
+                    Log.w(TAG, "Mihomo service test failed for ${service.tag}: ${root.get("data")}")
+                    return@forEachIndexed
+                }
+                val delaysJson = root.get("data")?.asString.orEmpty()
+                if (delaysJson.isBlank()) return@forEachIndexed
+                val delayRows = gson.fromJson(delaysJson, Array<DelayRow>::class.java).toList()
+                delayRows.forEach { row ->
+                    val nodeIndex = row.name.removePrefix("BK-").toIntOrNull()?.minus(1)
+                    if (nodeIndex != null && nodeIndex in batch.indices && row.value > 0) {
+                        byNode[nodeIndex]?.set(service.tag, row.value.toLong())
+                    }
                 }
             }
             val results = batch.indices.map { localIndex ->
@@ -187,7 +184,7 @@ object MihomoNativeManager {
   interval: 3600
   tolerance: 0
   lazy: false
-  expected-status: 200-599
+  expected-status: '${service.expectedStatus}'
   proxies:
 ${names.joinToString("\n") { "    - '$it'" }}
 """.trim()
