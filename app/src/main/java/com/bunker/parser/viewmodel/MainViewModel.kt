@@ -345,6 +345,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 return@launch
             }
             checkEngine.start(
+                context = context,
                 items = items,
                 mode = _selectedMode.value,
                 minServices = _minServices.value,
