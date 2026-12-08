@@ -81,7 +81,7 @@ object MihomoNativeManager {
                 setupError = quickSetup(initJson.toString(), setupJson.toString())
                 if (setupError.isNullOrBlank()) break
 
-                val proxyOrdinal = Regex("""proxy\\s+(\\d+)\\s*:""")
+                val proxyOrdinal = Regex("""proxy\s+(\d+)\s*:""")
                     .find(setupError.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
                 val badSourceIndex = proxyOrdinal?.let { validIndices.getOrNull(it - 1) }
                 if (badSourceIndex == null || !excludedIndices.add(badSourceIndex)) {
