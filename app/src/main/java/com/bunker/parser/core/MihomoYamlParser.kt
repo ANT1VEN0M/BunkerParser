@@ -44,9 +44,9 @@ object MihomoYamlParser {
 
             if (trimmed.startsWith("- ")) {
                 flush()
-                block.add(index + 1 to trimmed.removePrefix("- ").trim())
+                block.add(index + 1 to line.trimEnd().removePrefix(line.takeWhile { it.isWhitespace() } + "- ").trimStart())
             } else if (block.isNotEmpty() && trimmed.isNotEmpty() && !trimmed.startsWith("#")) {
-                block.add(index + 1 to trimmed)
+                block.add(index + 1 to line.trimEnd())
             }
         }
         flush()
