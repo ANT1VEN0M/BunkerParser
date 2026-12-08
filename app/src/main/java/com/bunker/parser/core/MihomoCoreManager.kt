@@ -60,7 +60,7 @@ object MihomoCoreManager {
         val proxy = names[item.seq] ?: return emptyMap()
         val passed = linkedMapOf<String, Long>()
         for ((tag, url) in checks) {
-            val delay = withTimeout(8_000) {
+            val delay = try { withTimeout(8_000) {
                 suspendCancellableCoroutine<Long> { c ->
                     val data = JSONObject().put("proxy-name", proxy).put("test-url", url).put("timeout", 4500)
                     val action = JSONObject().put("id", "bk-" + System.nanoTime())
@@ -76,20 +76,19 @@ object MihomoCoreManager {
                         }
                     } catch (_: Throwable) { if (c.isActive) c.resume(-1L) }
                 }
-            }
+            } } catch (_: Throwable) { -1L }
             if (delay > 0) passed[tag] = delay
         }
         return passed
     }
 
-    suspend fun stop() {
-        if (!ready || !Clash.isLoaded()) return
-        try {
-            suspendCancellableCoroutine<String?> { c ->
+    fun stop() {
+        if (ready && Clash.isLoaded()) {
+            try {
                 val action = JSONObject().put("id", "bk-stop").put("method", "stopListener").put("data", "").toString()
-                Clash.invokeAction(action) { if (c.isActive) c.resume(it) }
-            }
-        } catch (_: Throwable) {}
+                Clash.invokeAction(action) { }
+            } catch (_: Throwable) {}
+        }
         ready = false
         names.clear()
     }
