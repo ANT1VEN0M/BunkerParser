@@ -124,6 +124,15 @@ object MihomoYamlParser {
                 val credentials = Base64.encodeToString("$cipher:$password".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 return "ss://$credentials@$server:$port"
             }
+            "hysteria2", "hy2" -> {
+                val password = scalar(raw, "password") ?: scalar(raw, "auth") ?: return null
+                // Do not silently drop Mihomo Salamander obfuscation settings.
+                if (scalar(raw, "obfs") != null || scalar(raw, "obfs-password") != null) return null
+                put("sni", sni)
+                val q = queryString(query)
+                val suffix = if (q.isNotEmpty()) "?$q" else ""
+                return "hysteria2://${enc(password)}@$server:$port$suffix"
+            }
             else -> return null
         }
     }
