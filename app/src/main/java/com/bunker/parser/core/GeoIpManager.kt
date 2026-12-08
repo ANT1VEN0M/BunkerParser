@@ -473,27 +473,14 @@ object GeoIpManager {
      * Resolves the country for a CheckItem using Remark -> Domain -> Host DNS -> Online GeoIP.
      */
     suspend fun resolveCountry(item: CheckItem): Pair<String, String> = withContext(Dispatchers.IO) {
-        // 1. Check remark
-        val fromRemark = extractCountryFromRemark(item.origRemark)
-        if (fromRemark != null) {
-            return@withContext fromRemark to getCountryName(fromRemark)
-        }
-
         val host = item.host.trim()
         if (host.isEmpty()) return@withContext "" to "Планета 🌐"
 
-        // 2. Check host cache
+        // Не используем сохранённую географию из ранее экспортированного BUNKER-имени:
+        // иначе ошибочный флаг повторно импортируется и закрепляется навсегда.
         cache[host]?.let { return@withContext it }
 
-        // 3. Check domain/host name
-        val fromDomain = extractCountryFromDomain(host)
-        if (fromDomain != null) {
-            val res = fromDomain to getCountryName(fromDomain)
-            cache[host] = res
-            return@withContext res
-        }
-
-        // 4. Resolve IP
+        // Сначала определяем страну по реальному IP узла, а не по подписи конфигурации.
         val ip = try {
             InetAddress.getByName(host).hostAddress ?: host
         } catch (_: Exception) {
@@ -505,11 +492,29 @@ object GeoIpManager {
             return@withContext it
         }
 
-        // 5. Query online GeoIP
         val onlineCode = queryOnlineGeoIp(ip)
         if (onlineCode != null) {
             val res = onlineCode to getCountryName(onlineCode)
             cache[ip] = res
+            cache[host] = res
+            return@withContext res
+        }
+
+        // Подпись используем только как запасной вариант, если GeoIP недоступен.
+        // Сгенерированные самим парсером имена не являются источником геолокации.
+        val generatedBunkerRemark = item.origRemark.contains("BUNKER", ignoreCase = true)
+        if (!generatedBunkerRemark) {
+            val fromRemark = extractCountryFromRemark(item.origRemark)
+            if (fromRemark != null) {
+                val res = fromRemark to getCountryName(fromRemark)
+                cache[host] = res
+                return@withContext res
+            }
+        }
+
+        val fromDomain = extractCountryFromDomain(host)
+        if (fromDomain != null) {
+            val res = fromDomain to getCountryName(fromDomain)
             cache[host] = res
             return@withContext res
         }
@@ -525,13 +530,7 @@ object GeoIpManager {
 
         cache[trimmed]?.let { return@withContext it }
 
-        val fromDomain = extractCountryFromDomain(trimmed)
-        if (fromDomain != null) {
-            val res = fromDomain to getCountryName(fromDomain)
-            cache[trimmed] = res
-            return@withContext res
-        }
-
+        // Геолокация домена определяется по IP, на который он разрешается.
         val ip = try {
             InetAddress.getByName(trimmed).hostAddress ?: trimmed
         } catch (_: Exception) {
@@ -547,6 +546,14 @@ object GeoIpManager {
         if (onlineCode != null) {
             val res = onlineCode to getCountryName(onlineCode)
             cache[ip] = res
+            cache[trimmed] = res
+            return@withContext res
+        }
+
+        // TLD/префикс домена — только последний резервный источник.
+        val fromDomain = extractCountryFromDomain(trimmed)
+        if (fromDomain != null) {
+            val res = fromDomain to getCountryName(fromDomain)
             cache[trimmed] = res
             return@withContext res
         }
