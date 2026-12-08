@@ -179,6 +179,7 @@ class CheckEngine {
                         var isAlive = false
                         var finalPing = 0L
                         val services = mutableListOf<String>()
+                        val pings = mutableListOf<Long>()
                         val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1200, 3500)
 
                         if (configJson != null) {
@@ -188,7 +189,6 @@ class CheckEngine {
                             val isHy2 = item.scheme in listOf("hysteria2", "hy2")
 
                             if (preTcp > 0 || isDomain || isHy2) {
-                                val pings = mutableListOf<Long>()
                                 if (preTcp > 0) pings.add(preTcp)
 
                                 if (mode == ParseMode.BS) {
