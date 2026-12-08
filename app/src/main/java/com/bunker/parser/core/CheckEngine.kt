@@ -453,6 +453,8 @@ class CheckEngine {
                 isPausedFlag.set(false)
             }
         }
+        // Keep the foreground service alive until native Mihomo has fully finished.
+        engineJob?.join()
     }
 
     private fun publishFormattedResults(
