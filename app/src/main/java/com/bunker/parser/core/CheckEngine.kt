@@ -265,7 +265,7 @@ class CheckEngine {
                         }
                         
                         // If Xray cannot establish a working route, retry the same node with native Mihomo.
-                        if (services.isEmpty() && mihomoReady) {
+                        if (services.size < minServices && mihomoReady) {
                             val mihomoUrls = if (mode == ParseMode.BS) {
                                 listOf(
                                     "YA" to "https://ya.ru/",
