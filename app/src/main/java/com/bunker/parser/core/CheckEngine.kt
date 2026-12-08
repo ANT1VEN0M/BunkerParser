@@ -1,5 +1,7 @@
 package com.bunker.parser.core
 
+import android.content.Context
+
 import com.bunker.parser.model.CheckItem
 import com.bunker.parser.model.CheckResult
 import com.bunker.parser.model.CheckerStats
@@ -86,6 +88,7 @@ class CheckEngine {
     }
 
     suspend fun start(
+        context: Context,
         items: List<CheckItem>,
         mode: ParseMode,
         minServices: Int = 1,
@@ -138,6 +141,11 @@ class CheckEngine {
             isPaused = false,
             currentBatch = "Старт Turbo проверки Xray Core ($workerPoolSize потоков, режим ${mode.title})..."
         )
+
+        val mihomoReady = MihomoCoreManager.prepare(context, targetItems)
+        if (!mihomoReady) {
+            _stats.value = _stats.value.copy(currentBatch = "Mihomo недоступен — продолжаю проверку Xray")
+        }
 
         engineJob = launch {
             val channel = Channel<CheckItem>(capacity = Channel.BUFFERED)
@@ -255,6 +263,34 @@ class CheckEngine {
                             }
                         }
                         
+                        // If Xray cannot establish a working route, retry the same node with native Mihomo.
+                        if (services.isEmpty() && mihomoReady) {
+                            val mihomoUrls = if (mode == ParseMode.BS) {
+                                listOf(
+                                    "YA" to "https://ya.ru/",
+                                    "VK" to "https://vk.com/robots.txt",
+                                    "TG" to "https://telegram.org/",
+                                    "204" to "https://www.gstatic.com/generate_204"
+                                )
+                            } else {
+                                listOf(
+                                    "YT" to "https://www.youtube.com/generate_204",
+                                    "TG" to "https://telegram.org/",
+                                    "GPT" to "https://chatgpt.com/robots.txt",
+                                    "GEM" to "https://gemini.google.com/robots.txt"
+                                )
+                            }
+                            val mihomoPassed = MihomoCoreManager.test(item, mihomoUrls)
+                            for ((tag, ping) in mihomoPassed) {
+                                if (tag !in services) {
+                                    services.add(tag)
+                                    pings.add(ping)
+                                }
+                            }
+                            isAlive = services.isNotEmpty()
+                            if (pings.isNotEmpty()) finalPing = pings.average().toLong()
+                        }
+
                         // УСЛОВИЕ ПРОХОЖДЕНИЯ:
                         val passesFilter = isAlive && services.isNotEmpty() && (
                             services.size >= minServices || (services.contains("TUNNEL") && minServices <= 1)
@@ -326,6 +362,7 @@ class CheckEngine {
             }
 
             workerJobs.joinAll()
+            MihomoCoreManager.stop()
 
             // Final sort and format on completion
             publishFormattedResults(verifiedList, listLock, mode)
