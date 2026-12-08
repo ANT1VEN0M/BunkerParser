@@ -323,5 +323,6 @@ ${names.joinToString("\n") { "    - '$it'" }}
         if (!value.isNullOrBlank()) lines += "    $key: ${quote(value)}"
     }
 
-    private fun quote(value: String): String = "'" + value.replace("'", "''").replace("\n", "") + "'"
+    // JSON string escaping is valid YAML double-quoted scalar syntax and safely escapes tabs, CR/LF and other control characters.
+    private fun quote(value: String): String = gson.toJson(value)
 }
