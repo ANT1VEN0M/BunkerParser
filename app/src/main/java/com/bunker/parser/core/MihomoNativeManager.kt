@@ -42,13 +42,13 @@ object MihomoNativeManager {
             listOf(
                 Service("YA", "https://ya.ru/", "200-399"),
                 Service("VK", "https://vk.com/robots.txt", "200-399"),
-                Service("TG", "https://telegram.org/", "200-399"),
+                Service("TG", "https://web.telegram.org/", "200-399"),
                 Service("204", "https://www.gstatic.com/generate_204", "204")
             )
         } else {
             listOf(
                 Service("YT", "https://www.youtube.com/generate_204", "204"),
-                Service("TG", "https://telegram.org/", "200-399"),
+                Service("TG", "https://web.telegram.org/", "200-399"),
                 Service("GPT", "https://chatgpt.com/", "200-399"),
                 Service("GEM", "https://gemini.google.com/", "200-399")
             )
