@@ -5,12 +5,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.core.content.ContextCompat
+import com.bunker.parser.ParsingForegroundService
 import com.bunker.parser.core.CheckEngine
 import com.bunker.parser.core.CoreNativeManager
 import com.bunker.parser.core.UriParser
@@ -344,22 +347,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
-            val context = getApplication<Application>()
-            if (_selectedCore.value == CheckCore.XRAY && !CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)) {
-                _uiEvents.emit("❌ Не удалось запустить Xray Core. Проверьте ресурсы приложения и повторите запуск.")
-                return@launch
+        val appContext = getApplication<Application>()
+        val serviceIntent = Intent(appContext, ParsingForegroundService::class.java)
+        try {
+            ContextCompat.startForegroundService(appContext, serviceIntent)
+        } catch (error: Exception) {
+            viewModelScope.launch {
+                _uiEvents.emit("❌ Не удалось запустить фоновый режим: ${error.localizedMessage ?: error.message}")
             }
-            checkEngine.start(
-                items = items,
-                mode = _selectedMode.value,
-                minServices = _minServices.value,
-                workers = _workers.value,
-                timeoutSec = _timeoutSeconds.value,
-                onlyFactoryPorts = _onlyFactoryPorts.value,
-                core = _selectedCore.value,
-                context = context
-            )
+            return
+        }
+
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                if (_selectedCore.value == CheckCore.XRAY && !CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(appContext)) {
+                    _uiEvents.emit("❌ Не удалось запустить Xray Core. Проверьте ресурсы приложения и повторите запуск.")
+                    return@launch
+                }
+                checkEngine.start(
+                    items = items,
+                    mode = _selectedMode.value,
+                    minServices = _minServices.value,
+                    workers = _workers.value,
+                    timeoutSec = _timeoutSeconds.value,
+                    onlyFactoryPorts = _onlyFactoryPorts.value,
+                    core = _selectedCore.value,
+                    context = appContext
+                )
+            } catch (error: Exception) {
+                _uiEvents.emit("❌ Ошибка проверки: ${error.localizedMessage ?: error.message}")
+            } finally {
+                appContext.stopService(serviceIntent)
+            }
         }
     }
 
