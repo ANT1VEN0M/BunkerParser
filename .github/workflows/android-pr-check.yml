@@ -32,6 +32,14 @@ jobs:
         run: |
           mkdir -p app/libs
           curl -fsSL -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar
+      - name: Download Mihomo Android Core
+        run: |
+          VERSION="0.3.16"
+          BASE="https://github.com/oviron/libmihomo-android/releases/download/v${VERSION}"
+          curl -fsSL "${BASE}/libmihomo-android-v${VERSION}.aar" -o app/libs/libmihomo-android-v${VERSION}.aar
+          curl -fsSL "${BASE}/libmihomo-android-v${VERSION}.aar.sha256" -o app/libs/libmihomo-android-v${VERSION}.aar.sha256
+          (cd app/libs && sha256sum -c libmihomo-android-v${VERSION}.aar.sha256)
+
       - name: Compile debug Kotlin
         run: |
           chmod +x gradlew
