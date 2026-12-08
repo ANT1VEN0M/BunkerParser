@@ -54,6 +54,7 @@ class CheckEngine {
         isRunningFlag.set(false)
         isPausedFlag.set(false)
         engineJob?.cancel()
+        MihomoCoreManager.stop()
         _stats.value = _stats.value.copy(isRunning = false, isPaused = false)
     }
 
@@ -139,7 +140,7 @@ class CheckEngine {
             ratePerSec = 0f,
             isRunning = true,
             isPaused = false,
-            currentBatch = "Старт Turbo проверки Xray Core ($workerPoolSize потоков, режим ${mode.title})..."
+            currentBatch = "Старт Xray + Mihomo Core ($workerPoolSize потоков, режим ${mode.title})..."
         )
 
         val mihomoReady = MihomoCoreManager.prepare(context, targetItems)
