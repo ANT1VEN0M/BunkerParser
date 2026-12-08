@@ -6,7 +6,7 @@ import java.net.URLEncoder
 
 /**
  * Extracts Mihomo's inline proxies from YAML without requiring a full YAML runtime.
- * Supports the common VLESS, VMess, Trojan and Shadowsocks fields used by subscriptions.
+ * Supports VLESS, VMess, Trojan, Shadowsocks and basic Hysteria2 entries.
  */
 object MihomoYamlParser {
     fun extract(text: String): List<Pair<Int, String>> {
@@ -123,6 +123,17 @@ object MihomoYamlParser {
                 val password = scalar(raw, "password") ?: return null
                 val credentials = Base64.encodeToString("$cipher:$password".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 return "ss://$credentials@$server:$port"
+            }
+            "hysteria2", "hy2" -> {
+                // The current Xray config builder supports basic Hysteria2 auth/SNI,
+                // but not Mihomo Salamander obfuscation. Do not silently drop obfs.
+                if (scalar(raw, "obfs") != null) return null
+                val password = scalar(raw, "password") ?: return null
+                put("sni", sni)
+                val name = scalar(raw, "name") ?: "Mihomo Hysteria2"
+                val queryString = queryString(query)
+                val queryPart = if (queryString.isNotEmpty()) "?$queryString" else ""
+                return "hysteria2://${enc(password)}@$server:$port$queryPart#${enc(name)}"
             }
             else -> return null
         }
