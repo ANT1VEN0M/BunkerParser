@@ -58,9 +58,8 @@ object MihomoNativeManager {
         var completed = 0
         items.chunked(BATCH_SIZE).forEachIndexed { batchIndex, batch ->
             beforeBatch()
-            val (yaml, validIndices) = buildProfile(batch, services)
-            File(home, "config.yaml").writeText(yaml, Charsets.UTF_8)
-
+            val excludedIndices = mutableSetOf<Int>()
+            var validIndices: List<Int> = emptyList()
             val initJson = JsonObject().apply {
                 addProperty("home-dir", home.absolutePath)
                 addProperty("version", Build.VERSION.SDK_INT)
@@ -68,9 +67,32 @@ object MihomoNativeManager {
             val setupJson = JsonObject().apply {
                 add("selected-map", JsonObject())
             }
-            val setupError = quickSetup(initJson.toString(), setupJson.toString())
+
+            // Mihomo rejects the entire profile when a single proxy entry is malformed.
+            // Its error identifies the proxy ordinal ("proxy 13: ss"). Remove only that
+            // source node, rebuild the profile and retry so the rest of the batch survives.
+            var setupError: String? = null
+            var attempts = 0
+            do {
+                val built = buildProfile(batch, services, excludedIndices)
+                val yaml = built.first
+                validIndices = built.second
+                File(home, "config.yaml").writeText(yaml, Charsets.UTF_8)
+                setupError = quickSetup(initJson.toString(), setupJson.toString())
+                if (setupError.isNullOrBlank()) break
+
+                val proxyOrdinal = Regex("""proxy\\s+(\\d+)\\s*:""")
+                    .find(setupError.orEmpty())?.groupValues?.getOrNull(1)?.toIntOrNull()
+                val badSourceIndex = proxyOrdinal?.let { validIndices.getOrNull(it - 1) }
+                if (badSourceIndex == null || !excludedIndices.add(badSourceIndex)) {
+                    throw IllegalStateException("Mihomo не загрузил профиль: $setupError")
+                }
+                Log.w(TAG, "Mihomo rejected proxy #$proxyOrdinal in batch $batchIndex; skipping source index $badSourceIndex")
+                attempts++
+            } while (attempts <= batch.size)
+
             if (!setupError.isNullOrBlank()) {
-                throw IllegalStateException("Mihomo не загрузил профиль: $setupError")
+                throw IllegalStateException("Mihomo не загрузил профиль после исключения некорректных узлов: $setupError")
             }
 
             val byNode = validIndices.associateWith { mutableMapOf<String, Long>() }
@@ -162,11 +184,13 @@ object MihomoNativeManager {
 
     private fun buildProfile(
         items: List<com.bunker.parser.model.CheckItem>,
-        services: List<Service>
+        services: List<Service>,
+        excludedIndices: Set<Int> = emptySet()
     ): Pair<String, List<Int>> {
         val validIndices = mutableListOf<Int>()
         val proxies = mutableListOf<String>()
         items.forEachIndexed { index, item ->
+            if (index in excludedIndices) return@forEachIndexed
             val tag = "BK-%05d".format(Locale.US, index + 1)
             val yaml = proxyYaml(item.rawUri, tag)
             if (yaml != null) {
