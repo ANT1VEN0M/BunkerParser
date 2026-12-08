@@ -53,8 +53,16 @@ object UriParser {
 
     fun extractWithStats(text: String, deduplicate: Boolean = true): ExtractionResult {
         val decoded = decodeSubscriptionIfBase64(text)
+        // Native URI subscriptions and Mihomo YAML are both accepted.
+        // YAML entries are converted to standard share URIs so the existing Xray
+        // config builder, deduplication and checker pipeline remain unchanged.
         val rawList = decoded.lines()
             .mapIndexedNotNull { index, line -> parseLine(index + 1, line) }
+            .toMutableList()
+
+        val yamlItems = MihomoYamlParser.extract(decoded)
+            .mapNotNull { (lineNo, uri) -> parseLine(lineNo, uri) }
+        rawList.addAll(yamlItems)
 
         if (!deduplicate) {
             return ExtractionResult(rawList, rawList.size, 0)
