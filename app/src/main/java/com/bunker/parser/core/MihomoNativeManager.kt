@@ -209,6 +209,12 @@ ${names.joinToString("\n") { "    - '$it'" }}
         return try {
             val config = XrayConfigBuilder.buildConfig(uri) ?: return null
             val root = JsonParser.parseString(config).asJsonObject
+            // Go's YAML parser rejects control characters even when JSON-escaped in YAML.
+            // Skip the affected node so one malformed credential/path cannot abort a batch.
+            if (containsYamlControl(root)) {
+                Log.w(TAG, "Skipping Mihomo URI containing YAML-forbidden control characters")
+                return null
+            }
             val outbound = root.getAsJsonArray("outbounds").first().asJsonObject
             val protocol = outbound.get("protocol").asString.lowercase()
             val settings = outbound.getAsJsonObject("settings")
@@ -316,6 +322,16 @@ ${names.joinToString("\n") { "    - '$it'" }}
         } catch (error: Throwable) {
             Log.w(TAG, "Skipping unsupported Mihomo URI", error)
             null
+        }
+    }
+
+    private fun containsYamlControl(element: com.google.gson.JsonElement): Boolean {
+        return when {
+            element.isJsonObject -> element.asJsonObject.entrySet().any { containsYamlControl(it.value) }
+            element.isJsonArray -> element.asJsonArray.any { containsYamlControl(it) }
+            element.isJsonPrimitive && element.asJsonPrimitive.isString ->
+                element.asString.any { ch -> ch.code < 0x20 || ch.code in 0x7f..0x9f }
+            else -> false
         }
     }
 
