@@ -8,6 +8,8 @@ import com.bunker.parser.model.CheckerStats
 import com.bunker.parser.model.ParseMode
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -143,10 +145,11 @@ class CheckEngine {
             currentBatch = "Старт Xray + Mihomo Core ($workerPoolSize потоков, режим ${mode.title})..."
         )
 
-        val mihomoReady = MihomoCoreManager.prepare(context, targetItems)
-        if (!mihomoReady) {
-            _stats.value = _stats.value.copy(currentBatch = "Mihomo недоступен — продолжаю проверку Xray")
-        }
+        // Mihomo native runtime is initialized lazily only if Xray cannot verify a node.
+        // This keeps the primary Xray path isolated from a possible native Mihomo startup crash.
+        var mihomoReady = false
+        var mihomoInitAttempted = false
+        val mihomoInitMutex = Mutex()
 
         engineJob = launch {
             val channel = Channel<CheckItem>(capacity = Channel.BUFFERED)
@@ -265,7 +268,20 @@ class CheckEngine {
                         }
                         
                         // If Xray cannot establish a working route, retry the same node with native Mihomo.
-                        if (services.size < minServices && mihomoReady) {
+                        if (services.size < minServices) {
+                            val canUseMihomo = mihomoInitMutex.withLock {
+                                if (!mihomoInitAttempted) {
+                                    mihomoReady = MihomoCoreManager.prepare(context, targetItems)
+                                    mihomoInitAttempted = true
+                                    if (!mihomoReady) {
+                                        _stats.value = _stats.value.copy(
+                                            currentBatch = "Mihomo не запустился — продолжаю проверку Xray"
+                                        )
+                                    }
+                                }
+                                mihomoReady
+                            }
+                            if (canUseMihomo) {
                             val mihomoUrls = if (mode == ParseMode.BS) {
                                 listOf(
                                     "YA" to "https://ya.ru/",
@@ -290,6 +306,7 @@ class CheckEngine {
                             }
                             isAlive = services.isNotEmpty()
                             if (pings.isNotEmpty()) finalPing = pings.average().toLong()
+                            }
                         }
 
                         // УСЛОВИЕ ПРОХОЖДЕНИЯ:
