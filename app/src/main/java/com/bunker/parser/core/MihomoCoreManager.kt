@@ -8,6 +8,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
@@ -17,6 +19,7 @@ import kotlin.coroutines.resume
 object MihomoCoreManager {
     private var ready = false
     private val names = HashMap<Int, String>()
+    private val nativeActionMutex = Mutex()
 
     suspend fun prepare(context: Context, items: List<CheckItem>): Boolean = withContext(Dispatchers.IO) {
         try {
@@ -55,8 +58,8 @@ object MihomoCoreManager {
         }
     }
 
-    suspend fun test(item: CheckItem, checks: List<Pair<String, String>>): Map<String, Long> {
-        if (!ready) return emptyMap()
+    suspend fun test(item: CheckItem, checks: List<Pair<String, String>>): Map<String, Long> = nativeActionMutex.withLock {
+        if (!ready) return@withLock emptyMap()
         val proxy = names[item.seq] ?: return emptyMap()
         val passed = linkedMapOf<String, Long>()
         for ((tag, url) in checks) {
@@ -79,7 +82,7 @@ object MihomoCoreManager {
             } } catch (_: Throwable) { -1L }
             if (delay > 0) passed[tag] = delay
         }
-        return passed
+        passed
     }
 
     fun stop() {
