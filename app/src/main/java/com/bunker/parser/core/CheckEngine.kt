@@ -132,7 +132,7 @@ class CheckEngine {
         val deadCounter = AtomicInteger(0)
 
         val startTime = System.currentTimeMillis()
-        val workerPoolSize = workers.coerceIn(4, 64)
+        val workerPoolSize = workers.coerceIn(1, 4)
 
         _stats.value = CheckerStats(
             total = total,
@@ -142,7 +142,7 @@ class CheckEngine {
             ratePerSec = 0f,
             isRunning = true,
             isPaused = false,
-            currentBatch = "Старт Xray + Mihomo Core ($workerPoolSize потоков, режим ${mode.title})..."
+            currentBatch = "Старт Xray + Mihomo Core ($workerPoolSize безопасных потока, режим ${mode.title})..."
         )
 
         // Mihomo native runtime is initialized lazily only if Xray cannot verify a node.
