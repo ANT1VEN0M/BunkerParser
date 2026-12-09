@@ -224,11 +224,10 @@ class CheckEngine {
                                         }
                                     }
                                 } else {
-                                    // MIX / ЧС: HTTP 204 is only a baseline, not one of the four target services.
+                                    // MIX / ЧС: проверяем только четыре целевых сервиса.
+                                    // Лишний baseline HTTP 204 удалён: он не влияет на результат,
+                                    // но раньше добавлял пятый последовательный вызов Xray.
                                     coroutineScope {
-                                        val baselineDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://www.gstatic.com/generate_204")
-                                        }
                                         val ytDef = async(Dispatchers.IO) {
                                             CoreNativeManager.measureOutboundDelay(configJson, "https://www.youtube.com/generate_204")
                                         }
@@ -241,9 +240,6 @@ class CheckEngine {
                                         val gemDef = async(Dispatchers.IO) {
                                             CoreNativeManager.measureOutboundDelay(configJson, "https://gemini.google.com/robots.txt")
                                         }
-
-                                        val baselinePing = baselineDef.await()
-                                        if (baselinePing > 0) pings.add(baselinePing)
 
                                         val checks = listOf(
                                             "YT" to ytDef.await(),
