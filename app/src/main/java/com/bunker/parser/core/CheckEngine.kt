@@ -179,7 +179,8 @@ class CheckEngine {
                                 val requiredServices = minServices.coerceAtLeast(1)
                                 for ((tag, url) in checks) {
                                     if (services.size >= requiredServices) break
-                                    val ping = CoreNativeManager.measureOutboundDelay(configJson, url)
+                                    val timeoutMs = (timeoutSec * 1000).toInt().coerceIn(1000, 6000)
+                                    val ping = CoreNativeManager.measureOutboundDelay(configJson, url, timeoutMs)
                                     if (ping > 0) {
                                         services.add(tag)
                                         pings.add(ping)
