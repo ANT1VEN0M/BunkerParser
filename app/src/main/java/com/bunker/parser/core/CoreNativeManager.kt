@@ -13,8 +13,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 object CoreNativeManager {
     private val initialized = AtomicBoolean(false)
     private val initLock = Any()
-    // libv2ray's Go bridge is process-global; serialize every native call.
-    private val nativeCallLock = Any()
+    // measureOutboundDelay creates an independent Xray instance per call.
+    // Keep calls concurrent so the bounded worker pool can actually test separate nodes.
 
     fun isReady(): Boolean = initialized.get()
 
@@ -91,7 +91,7 @@ object CoreNativeManager {
             return -1L
         }
         return try {
-            synchronized(nativeCallLock) { Libv2ray.measureOutboundDelay(config, testUrl) }
+            Libv2ray.measureOutboundDelay(config, testUrl)
         } catch (_: Throwable) {
             -1L
         }
