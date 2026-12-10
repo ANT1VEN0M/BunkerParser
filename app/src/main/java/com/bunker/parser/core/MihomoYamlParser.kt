@@ -124,6 +124,19 @@ object MihomoYamlParser {
                 val credentials = Base64.encodeToString("$cipher:$password".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
                 return "ss://$credentials@$server:$port"
             }
+            "hysteria2", "hy2" -> {
+                val password = scalar(raw, "password") ?: scalar(raw, "auth") ?: return null
+
+                // Xray's current Hysteria2 builder does not support Mihomo Salamander obfuscation.
+                // Skip these entries instead of silently generating a broken connection.
+                if (scalar(raw, "obfs") != null || scalar(raw, "obfs-password") != null) return null
+
+                put("sni", sni)
+                val q = queryString(query)
+                val queryPart = if (q.isNotEmpty()) "?$q" else ""
+                val name = scalar(raw, "name") ?: "Mihomo Hysteria2"
+                return "hysteria2://${enc(password)}@$server:$port$queryPart#${enc(name)}"
+            }
             else -> return null
         }
     }
