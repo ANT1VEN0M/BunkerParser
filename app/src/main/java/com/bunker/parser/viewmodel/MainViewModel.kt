@@ -54,7 +54,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _onlyFactoryPorts = MutableStateFlow(false)
     val onlyFactoryPorts: StateFlow<Boolean> = _onlyFactoryPorts.asStateFlow()
 
-    private val _workers = MutableStateFlow(32)
+    private val _workers = MutableStateFlow(4)
     val workers: StateFlow<Int> = _workers.asStateFlow()
 
     private val _timeoutSeconds = MutableStateFlow(2.5f)
@@ -180,7 +180,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setWorkers(count: Int) {
-        _workers.value = count.coerceIn(4, 64)
+        _workers.value = count.coerceIn(1, 4)
     }
 
     fun setTimeout(seconds: Float) {
