@@ -29,7 +29,7 @@ diff --git a/libv2ray_utils.go b/libv2ray_utils.go
  	if inst == nil {
  		return -1, errors.New("core instance is nil")
  	}
-@@ -105,7 +110,7 @@ func measureInstDelay(ctx context.Context, inst *core.Instance, url string) (int
+@@ -105,6 +111,6 @@ func measureInstDelay(ctx context.Context, inst *core.Instance, url string) (int
  
  	tr := &http.Transport{
 -		TLSHandshakeTimeout: 6 * time.Second,
@@ -37,14 +37,14 @@ diff --git a/libv2ray_utils.go b/libv2ray_utils.go
  		DisableKeepAlives:   false,
  		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
  			dest, err := corenet.ParseDestination(fmt.Sprintf("%s:%s", network, addr))
-@@ -117,6 +122,6 @@ func measureInstDelay(ctx context.Context, inst *core.Instance, url string) (int
+@@ -117,5 +123,5 @@ func measureInstDelay(ctx context.Context, inst *core.Instance, url string) (int
  
  	client := &http.Client{
  		Transport: tr,
 -		Timeout:   12 * time.Second,
 +		Timeout:   timeout,
  	}
-@@ -125,5 +130,4 @@ func measureInstDelay(ctx context.Context, inst *core.Instance, url string) (int
+@@ -125,5 +131,4 @@ func measureInstDelay(ctx context.Context, inst *core.Instance, url string) (int
  
  	defer tr.CloseIdleConnections()
  
