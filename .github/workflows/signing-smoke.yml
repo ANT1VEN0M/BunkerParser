@@ -8,6 +8,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: bunkerparser-signing-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   signed-apk:
     runs-on: ubuntu-latest
