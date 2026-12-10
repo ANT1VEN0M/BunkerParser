@@ -21,14 +21,24 @@ android {
         }
     }
 
-    val keystoreFile = file("${rootProject.projectDir}/keystore/bunker.jks")
+    // Release signing is supplied only by CI secrets; never keep private keys in Git.
+    val signingStorePath = System.getenv("BUNKER_PARSER_KEYSTORE_PATH")
+    val signingStorePassword = System.getenv("BUNKER_PARSER_STORE_PASSWORD")
+    val signingKeyAlias = System.getenv("BUNKER_PARSER_KEY_ALIAS")
+    val signingKeyPassword = System.getenv("BUNKER_PARSER_KEY_PASSWORD")
+    val releaseSigningReady = !signingStorePath.isNullOrBlank() &&
+        !signingStorePassword.isNullOrBlank() &&
+        !signingKeyAlias.isNullOrBlank() &&
+        !signingKeyPassword.isNullOrBlank() &&
+        file(signingStorePath).exists()
+
     signingConfigs {
         create("release") {
-            if (keystoreFile.exists()) {
-                storeFile = keystoreFile
-                storePassword = "bunkerparser"
-                keyAlias = "bunkerparser"
-                keyPassword = "bunkerparser"
+            if (releaseSigningReady) {
+                storeFile = file(signingStorePath!!)
+                storePassword = signingStorePassword
+                keyAlias = signingKeyAlias
+                keyPassword = signingKeyPassword
             }
         }
     }
@@ -36,7 +46,7 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
-            if (keystoreFile.exists()) {
+            if (releaseSigningReady) {
                 signingConfig = signingConfigs.getByName("release")
             }
             proguardFiles(
