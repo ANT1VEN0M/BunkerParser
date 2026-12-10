@@ -58,11 +58,16 @@ object MihomoCoreManager {
         }
     }
 
-    suspend fun test(item: CheckItem, checks: List<Pair<String, String>>): Map<String, Long> = nativeActionMutex.withLock {
+    suspend fun test(
+        item: CheckItem,
+        checks: List<Pair<String, String>>,
+        maxResults: Int = checks.size
+    ): Map<String, Long> = nativeActionMutex.withLock {
         if (!ready) return@withLock emptyMap()
         val proxy = names[item.seq] ?: return emptyMap()
         val passed = linkedMapOf<String, Long>()
         for ((tag, url) in checks) {
+            if (passed.size >= maxResults.coerceAtLeast(1)) break
             val delay = try { withTimeout(8_000) {
                 suspendCancellableCoroutine<Long> { c ->
                     val data = JSONObject().put("proxy-name", proxy).put("test-url", url).put("timeout", 4500)
