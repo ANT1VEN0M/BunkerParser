@@ -8,8 +8,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
@@ -19,7 +17,6 @@ import kotlin.coroutines.resume
 object MihomoCoreManager {
     private var ready = false
     private val names = HashMap<Int, String>()
-    private val nativeActionMutex = Mutex()
 
     suspend fun prepare(context: Context, items: List<CheckItem>): Boolean = withContext(Dispatchers.IO) {
         try {
@@ -61,16 +58,17 @@ object MihomoCoreManager {
     suspend fun test(
         item: CheckItem,
         checks: List<Pair<String, String>>,
-        maxResults: Int = checks.size
-    ): Map<String, Long> = nativeActionMutex.withLock {
-        if (!ready) return@withLock emptyMap()
+        maxResults: Int = checks.size,
+        timeoutMs: Int = 2500
+    ): Map<String, Long> {
+        if (!ready) return emptyMap()
         val proxy = names[item.seq] ?: return emptyMap()
         val passed = linkedMapOf<String, Long>()
         for ((tag, url) in checks) {
             if (passed.size >= maxResults.coerceAtLeast(1)) break
-            val delay = try { withTimeout(8_000) {
+            val delay = try { withTimeout((timeoutMs + 2_500).toLong()) {
                 suspendCancellableCoroutine<Long> { c ->
-                    val data = JSONObject().put("proxy-name", proxy).put("test-url", url).put("timeout", 4500)
+                    val data = JSONObject().put("proxy-name", proxy).put("test-url", url).put("timeout", timeoutMs)
                     val action = JSONObject().put("id", "bk-" + System.nanoTime())
                         .put("method", "testDelay").put("data", data.toString()).toString()
                     try {
@@ -87,7 +85,7 @@ object MihomoCoreManager {
             } } catch (_: Throwable) { -1L }
             if (delay > 0) passed[tag] = delay
         }
-        passed
+        return passed
     }
 
     fun stop() {
