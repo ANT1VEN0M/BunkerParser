@@ -45,7 +45,7 @@
 
 ---
 
-- 🚀 **OnPulse (Android, в разработке):** [отдельный VPN-клиент на Xray](https://github.com/ANT1VEN0M/OnPulse)
+- 🚀 **OnPulse (Android v0.6.1):** [отдельный VPN-клиент на Xray](https://github.com/ANT1VEN0M/OnPulse) — [APK](https://github.com/ANT1VEN0M/OnPulse/releases/download/v0.6.1/OnPulse.apk).
 ## 📱 Ресурсы экосистемы Бункера Кота
 
 - 💬 **Чат сообщества**: [t.me/BUNKER_K0TA](https://t.me/BUNKER_K0TA)
