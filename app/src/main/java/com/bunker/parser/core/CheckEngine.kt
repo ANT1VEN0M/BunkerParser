@@ -187,7 +187,12 @@ class CheckEngine {
                                 }
                             }
                         } else if (mihomoReady) {
-                            val passed = MihomoCoreManager.test(item, checks, minServices.coerceAtLeast(1))
+                            val passed = MihomoCoreManager.test(
+                                item = item,
+                                checks = checks,
+                                maxResults = minServices.coerceAtLeast(1),
+                                timeoutMs = (timeoutSec * 1000).toInt().coerceIn(1000, 6000)
+                            )
                             for ((tag, ping) in passed) {
                                 services.add(tag)
                                 pings.add(ping)
