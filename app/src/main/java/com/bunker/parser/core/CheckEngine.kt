@@ -29,6 +29,31 @@ class CheckEngine {
     private val isPausedFlag = AtomicBoolean(false)
     private var engineJob: Job? = null
 
+    fun isRunning(): Boolean = isRunningFlag.get()
+    fun isPaused(): Boolean = isPausedFlag.get()
+
+    fun pause() {
+        if (isRunningFlag.get()) {
+            isPausedFlag.set(true)
+            _stats.value = _stats.value.copy(isPaused = true)
+        }
+    }
+
+    fun resume() {
+        if (isRunningFlag.get()) {
+            isPausedFlag.set(false)
+            _stats.value = _stats.value.copy(isPaused = false)
+        }
+    }
+
+    fun stop() {
+        isRunningFlag.set(false)
+        isPausedFlag.set(false)
+        engineJob?.cancel()
+        MihomoCoreManager.stop()
+        _stats.value = _stats.value.copy(isRunning = false, isPaused = false)
+    }
+
     suspend fun start(
         context: Context,
         items: List<CheckItem>,
