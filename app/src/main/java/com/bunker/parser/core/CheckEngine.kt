@@ -185,15 +185,11 @@ class CheckEngine {
                         val pings = mutableListOf<Long>()
                         val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1200, 3500)
 
-                        if (configJson != null) {
-                            // TCP is only a fast pre-filter. UDP-based Hy2 must still reach the core test.
-                            val preTcp = probeTcpPing(item.host, item.port, tcpTimeout)
-                            val isDomain = item.host.contains(".") && !item.host.all { it.isDigit() || it == '.' }
-                            val isHy2 = item.scheme in listOf("hysteria2", "hy2")
-
-                            if (preTcp > 0 || isDomain || isHy2) {
-                                if (preTcp > 0) pings.add(preTcp)
-
+                        val isHy2 = item.scheme in listOf("hysteria2", "hy2")
+                        // Do not open a separate TCP socket before the real proxy test:
+                        // it duplicated DNS/connect work and delayed every node by up to timeoutSec.
+                        // Xray does not provide a reliable Hy2 path here; send Hy2 straight to Mihomo.
+                        if (configJson != null && !isHy2) {
                                 if (mode == ParseMode.BS) {
                                     // БС: четыре целевых проверки — YA, VK, TG и внешний HTTP 204.
                                     coroutineScope {
