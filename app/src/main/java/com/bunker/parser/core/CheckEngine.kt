@@ -364,7 +364,7 @@ class CheckEngine {
                                     )
                                 } else {
                                     verifiedList.sortedWith(
-                                        compareByDescending<CheckResult> { it.tags.size }
+                                        compareByDescending<CheckResult> { it.qualityScore }
                                             .thenBy { if (it.speedMs > 0) it.speedMs else Long.MAX_VALUE }
                                     )
                                 }
@@ -406,7 +406,7 @@ class CheckEngine {
                 )
             } else {
                 verifiedList.sortedWith(
-                    compareByDescending<CheckResult> { it.tags.size }
+                    compareByDescending<CheckResult> { it.qualityScore }
                         .thenBy { if (it.speedMs > 0) it.speedMs else Long.MAX_VALUE }
                 )
             }

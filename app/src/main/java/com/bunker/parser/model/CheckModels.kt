@@ -27,6 +27,34 @@ data class CheckResult(
 
     val speedLabel: String
         get() = if (speedMs > 0) "${speedMs}ms" else "—ms"
+
+    /**
+     * Transparent one-run quality score (0..100).
+     * Service coverage contributes up to 60 points; measured latency up to 40.
+     * This is a ranking aid, not a long-term uptime/reliability guarantee.
+     */
+    val qualityScore: Int
+        get() {
+            val servicePoints = (tags.distinct().size.coerceAtMost(4) * 15)
+            val latencyPoints = when {
+                speedMs <= 0L -> 0
+                speedMs <= 80L -> 40
+                speedMs <= 150L -> 35
+                speedMs <= 250L -> 30
+                speedMs <= 400L -> 22
+                speedMs <= 600L -> 15
+                else -> 8
+            }
+            return (servicePoints + latencyPoints).coerceIn(0, 100)
+        }
+
+    val qualityLabel: String
+        get() = when {
+            qualityScore >= 85 -> "ОТЛИЧНЫЙ"
+            qualityScore >= 65 -> "ХОРОШИЙ"
+            qualityScore >= 40 -> "СРЕДНИЙ"
+            else -> "БАЗОВЫЙ"
+        }
 }
 
 data class CheckerStats(
