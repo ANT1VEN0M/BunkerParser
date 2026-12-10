@@ -83,6 +83,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bunker.parser.model.ParseMode
+import com.bunker.parser.core.CoreEngine
 import com.bunker.parser.ui.components.AnalyticsBlock
 import com.bunker.parser.ui.components.ConfigCard
 import com.bunker.parser.ui.components.CyberHud
@@ -108,6 +109,7 @@ fun MainScreen(
 ) {
     val context = LocalContext.current
     val selectedMode by viewModel.selectedMode.collectAsState()
+    val selectedCoreEngine by viewModel.selectedCoreEngine.collectAsState()
     val minServices by viewModel.minServices.collectAsState()
     val strictAll4 by viewModel.strictAll4.collectAsState()
     val workers by viewModel.workers.collectAsState()
@@ -558,6 +560,56 @@ fun MainScreen(
                                 }
                             }
                         }
+
+                        HorizontalDivider(
+                            color = BunkerCardBorder,
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        )
+
+                        // Explicit native core selection: never auto-fallback to the other engine.
+                        Text(
+                            "ДВИЖОК ПРОВЕРКИ",
+                            color = TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(CoreEngine.XRAY, CoreEngine.MIHOMO).forEach { engine ->
+                                val selected = selectedCoreEngine == engine
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (selected) Color(0xFF7F1D1D) else BunkerSurfaceVariant)
+                                        .border(
+                                            1.dp,
+                                            if (selected) Color(0xFFEF4444) else BunkerCardBorder,
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .clickable { viewModel.setCoreEngine(engine) }
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        engine.title,
+                                        color = if (selected) Color.White else TextSecondary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                        Text(
+                            if (selectedCoreEngine == CoreEngine.XRAY)
+                                "Проверка только через Xray. Hysteria2 пропускается."
+                            else
+                                "Проверка только через Mihomo. Xray не запускается.",
+                            color = TextMuted,
+                            fontSize = 10.sp
+                        )
 
                         HorizontalDivider(
                             color = BunkerCardBorder,
