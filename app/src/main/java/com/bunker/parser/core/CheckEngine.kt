@@ -8,8 +8,6 @@ import com.bunker.parser.model.CheckerStats
 import com.bunker.parser.model.ParseMode
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -61,7 +59,8 @@ class CheckEngine {
         minServices: Int = 1,
         workers: Int = 32,
         timeoutSec: Float = 2.5f,
-        onlyFactoryPorts: Boolean = false
+        onlyFactoryPorts: Boolean = false,
+        coreEngine: CoreEngine = CoreEngine.XRAY
     ) = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext
         stop()
@@ -106,14 +105,23 @@ class CheckEngine {
             ratePerSec = 0f,
             isRunning = true,
             isPaused = false,
-            currentBatch = "Старт Xray + Mihomo Core ($workerPoolSize безопасных потока, режим ${mode.title})..."
+            currentBatch = if (coreEngine == CoreEngine.XRAY) "Запуск Xray ($workerPoolSize потока, режим ${mode.title})..." else "Подготовка Mihomo для ${targetItems.size} узлов..."
         )
 
-        // Mihomo native runtime is initialized lazily only if Xray cannot verify a node.
-        // This keeps the primary Xray path isolated from a possible native Mihomo startup crash.
+        // Engines are strictly isolated: initialize and use only the engine selected by the user.
         var mihomoReady = false
-        var mihomoInitAttempted = false
-        val mihomoInitMutex = Mutex()
+        if (coreEngine == CoreEngine.MIHOMO) {
+            mihomoReady = MihomoCoreManager.prepare(context, targetItems)
+            if (!mihomoReady) {
+                isRunningFlag.set(false)
+                _stats.value = _stats.value.copy(
+                    isRunning = false,
+                    currentBatch = "Не удалось запустить Mihomo. Проверьте поддержку конфигураций и повторите."
+                )
+                return@withContext
+            }
+            _stats.value = _stats.value.copy(currentBatch = "Mihomo готов. Начинаю проверку...")
+        }
 
         engineJob = launch {
             val channel = Channel<CheckItem>(capacity = Channel.BUFFERED)
@@ -142,93 +150,52 @@ class CheckEngine {
                         }
                         if (!isRunningFlag.get()) break
 
-                        val configJson = XrayConfigBuilder.buildConfig(item.rawUri)
                         var isAlive = false
                         var finalPing = 0L
                         val services = mutableListOf<String>()
                         val pings = mutableListOf<Long>()
-                        val isHy2 = item.scheme in listOf("hysteria2", "hy2")
-                        // Do not open a separate TCP socket before the real proxy test:
-                        // it duplicated DNS/connect work and delayed every node by up to timeoutSec.
-                        // Xray does not provide a reliable Hy2 path here; send Hy2 straight to Mihomo.
-                        if (configJson != null && !isHy2) {
-                                // Native Xray calls are process-global and serialized. Stop probing as soon
-                                // as the requested minimum is reached instead of always waiting for all 4 sites.
-                                val checks = if (mode == ParseMode.BS) {
-                                    listOf(
-                                        "YA" to "https://ya.ru/",
-                                        "VK" to "https://vk.com/robots.txt",
-                                        "TG" to "https://telegram.org/",
-                                        "204" to "https://www.gstatic.com/generate_204"
-                                    )
-                                } else {
-                                    listOf(
-                                        "YT" to "https://www.youtube.com/generate_204",
-                                        "TG" to "https://telegram.org/",
-                                        "GPT" to "https://chatgpt.com/robots.txt",
-                                        "GEM" to "https://gemini.google.com/robots.txt"
-                                    )
-                                }
+                        val checks = if (mode == ParseMode.BS) {
+                            listOf(
+                                "YA" to "https://ya.ru/",
+                                "VK" to "https://vk.com/robots.txt",
+                                "TG" to "https://telegram.org/",
+                                "204" to "https://www.gstatic.com/generate_204"
+                            )
+                        } else {
+                            listOf(
+                                "YT" to "https://www.youtube.com/generate_204",
+                                "TG" to "https://telegram.org/",
+                                "GPT" to "https://chatgpt.com/robots.txt",
+                                "GEM" to "https://gemini.google.com/robots.txt"
+                            )
+                        }
+
+                        if (coreEngine == CoreEngine.XRAY) {
+                            // Xray-only path. Hy2 is deliberately reported unsupported here;
+                            // it is checked only when the user explicitly selects Mihomo.
+                            val isHy2 = item.scheme in listOf("hysteria2", "hy2")
+                            val configJson = if (isHy2) null else XrayConfigBuilder.buildConfig(item.rawUri)
+                            if (configJson != null) {
                                 val requiredServices = minServices.coerceAtLeast(1)
                                 for ((tag, url) in checks) {
                                     if (services.size >= requiredServices) break
-                                    val ping = withContext(Dispatchers.IO) {
-                                        CoreNativeManager.measureOutboundDelay(configJson, url)
-                                    }
+                                    val ping = CoreNativeManager.measureOutboundDelay(configJson, url)
                                     if (ping > 0) {
                                         services.add(tag)
                                         pings.add(ping)
                                     }
                                 }
+                            }
+                        } else if (mihomoReady) {
+                            val passed = MihomoCoreManager.test(item, checks, minServices.coerceAtLeast(1))
+                            for ((tag, ping) in passed) {
+                                services.add(tag)
+                                pings.add(ping)
+                            }
+                        }
 
-                                isAlive = services.isNotEmpty()
-                                if (pings.isNotEmpty()) {
-                                    finalPing = pings.average().toLong()
-                                }
-                        }
-                        
-                        // If Xray cannot establish a working route, retry the same node with native Mihomo.
-                        if (services.size < minServices) {
-                            val canUseMihomo = mihomoInitMutex.withLock {
-                                if (!mihomoInitAttempted) {
-                                    mihomoReady = MihomoCoreManager.prepare(context, targetItems)
-                                    mihomoInitAttempted = true
-                                    if (!mihomoReady) {
-                                        _stats.value = _stats.value.copy(
-                                            currentBatch = "Mihomo не запустился — продолжаю проверку Xray"
-                                        )
-                                    }
-                                }
-                                mihomoReady
-                            }
-                            if (canUseMihomo) {
-                            val mihomoUrls = if (mode == ParseMode.BS) {
-                                listOf(
-                                    "YA" to "https://ya.ru/",
-                                    "VK" to "https://vk.com/robots.txt",
-                                    "TG" to "https://telegram.org/",
-                                    "204" to "https://www.gstatic.com/generate_204"
-                                )
-                            } else {
-                                listOf(
-                                    "YT" to "https://www.youtube.com/generate_204",
-                                    "TG" to "https://telegram.org/",
-                                    "GPT" to "https://chatgpt.com/robots.txt",
-                                    "GEM" to "https://gemini.google.com/robots.txt"
-                                )
-                            }
-                            val remainingServices = (minServices - services.size).coerceAtLeast(1)
-                            val mihomoPassed = MihomoCoreManager.test(item, mihomoUrls, remainingServices)
-                            for ((tag, ping) in mihomoPassed) {
-                                if (tag !in services) {
-                                    services.add(tag)
-                                    pings.add(ping)
-                                }
-                            }
-                            isAlive = services.isNotEmpty()
-                            if (pings.isNotEmpty()) finalPing = pings.average().toLong()
-                            }
-                        }
+                        isAlive = services.size >= minServices.coerceAtLeast(1)
+                        if (pings.isNotEmpty()) finalPing = pings.average().toLong()
 
                         // УСЛОВИЕ ПРОХОЖДЕНИЯ:
                         val passesFilter = isAlive && services.isNotEmpty() && (
@@ -301,7 +268,7 @@ class CheckEngine {
             }
 
             workerJobs.joinAll()
-            MihomoCoreManager.stop()
+            if (coreEngine == CoreEngine.MIHOMO) MihomoCoreManager.stop()
 
             // Final sort and format on completion
             publishFormattedResults(verifiedList, listLock, mode)
