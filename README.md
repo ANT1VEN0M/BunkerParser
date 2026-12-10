@@ -47,7 +47,7 @@
 
 - **Прокси-ядра**: Xray Core + Mihomo Core (native Android AAR)
 - **Проверка Mihomo**: отдельный профиль со списком узлов и параллельный нативный URLTest proxy adapters
-- **Проверка Xray**: Android-библиотека собирается из [AndroidLibXrayLite v26.11.9](https://github.com/2dust/AndroidLibXrayLite/tree/v26.11.9) с открытым патчем patches/xray-configurable-timeout.patch; сборка воспроизводится через scripts/build-xray-aar.sh.
+- **Проверка Xray**: Android-библиотека собирается из [AndroidLibXrayLite v26.11.9](https://github.com/2dust/AndroidLibXrayLite/tree/v26.11.9); скрипт scripts/build-xray-aar.sh воспроизводимо применяет локальные изменения таймаута и собирает AAR.
 
 
 - **Язык**: Kotlin 2.4+
