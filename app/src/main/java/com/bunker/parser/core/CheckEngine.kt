@@ -13,9 +13,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -31,64 +28,6 @@ class CheckEngine {
     private val isRunningFlag = AtomicBoolean(false)
     private val isPausedFlag = AtomicBoolean(false)
     private var engineJob: Job? = null
-
-    // DNS Cache to eliminate repeated DNS queries across thousands of nodes
-    private val dnsCache = ConcurrentHashMap<String, InetAddress?>()
-
-    fun isRunning(): Boolean = isRunningFlag.get()
-    fun isPaused(): Boolean = isPausedFlag.get()
-
-    fun pause() {
-        if (isRunningFlag.get()) {
-            isPausedFlag.set(true)
-            _stats.value = _stats.value.copy(isPaused = true)
-        }
-    }
-
-    fun resume() {
-        if (isRunningFlag.get()) {
-            isPausedFlag.set(false)
-            _stats.value = _stats.value.copy(isPaused = false)
-        }
-    }
-
-    fun stop() {
-        isRunningFlag.set(false)
-        isPausedFlag.set(false)
-        engineJob?.cancel()
-        MihomoCoreManager.stop()
-        _stats.value = _stats.value.copy(isRunning = false, isPaused = false)
-    }
-
-    private fun resolveHostSafely(host: String): InetAddress? {
-        if (host.isEmpty()) return null
-        return dnsCache.computeIfAbsent(host) {
-            try {
-                InetAddress.getByName(it)
-            } catch (_: Throwable) {
-                null
-            }
-        }
-    }
-
-    private fun probeTcpPing(host: String, port: Int, timeoutMs: Int): Long {
-        val inetAddr = resolveHostSafely(host) ?: return -1L
-        val started = System.currentTimeMillis()
-        var socket: Socket? = null
-        return try {
-            socket = Socket()
-            socket.reuseAddress = true
-            socket.tcpNoDelay = true
-            // Immediately reclaim file descriptors upon close, preventing TIME_WAIT exhaustion in kernel
-            socket.setSoLinger(true, 0)
-            socket.connect(InetSocketAddress(inetAddr, port), timeoutMs)
-            System.currentTimeMillis() - started
-        } catch (_: Throwable) {
-            -1L
-        } finally {
-            try { socket?.close() } catch (_: Throwable) {}
-        }
-    }
 
     suspend fun start(
         context: Context,
@@ -183,8 +122,6 @@ class CheckEngine {
                         var finalPing = 0L
                         val services = mutableListOf<String>()
                         val pings = mutableListOf<Long>()
-                        val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1200, 3500)
-
                         val isHy2 = item.scheme in listOf("hysteria2", "hy2")
                         // Do not open a separate TCP socket before the real proxy test:
                         // it duplicated DNS/connect work and delayed every node by up to timeoutSec.
@@ -256,7 +193,6 @@ class CheckEngine {
                                 if (pings.isNotEmpty()) {
                                     finalPing = pings.average().toLong()
                                 }
-                            }
                         }
                         
                         // If Xray cannot establish a working route, retry the same node with native Mihomo.
