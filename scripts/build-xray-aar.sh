@@ -4,8 +4,10 @@ set -euo pipefail
 XRAY_VERSION="v26.11.9"
 XRAY_DIR="$GITHUB_WORKSPACE/.xray-src"
 
-rm -rf "$XRAY_DIR"
-git clone --depth 1 --branch "$XRAY_VERSION" https://github.com/2dust/AndroidLibXrayLite.git "$XRAY_DIR"
+if [ ! -d "$XRAY_DIR/.git" ]; then
+  git clone --depth 1 --branch "$XRAY_VERSION" https://github.com/2dust/AndroidLibXrayLite.git "$XRAY_DIR"
+fi
+git -C "$XRAY_DIR" checkout --detach "$XRAY_VERSION"
 git -C "$XRAY_DIR" apply "$GITHUB_WORKSPACE/patches/xray-configurable-timeout.patch"
 
 cd "$XRAY_DIR"
