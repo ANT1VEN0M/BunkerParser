@@ -1,0 +1,1 @@
+Performance smoke build: bounded parallel Xray and Mihomo node checks; Mihomo timeout follows the UI setting.
