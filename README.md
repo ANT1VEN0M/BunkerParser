@@ -44,6 +44,7 @@
 
 ---
 
+- 🚀 **OnPulse (Android, в разработке):** [отдельный VPN-клиент на Xray](https://github.com/ANT1VEN0M/OnPulse)
 ## 📱 Ресурсы экосистемы Бункера Кота
 
 - 💬 **Чат сообщества**: [t.me/BUNKER_K0TA](https://t.me/BUNKER_K0TA)
