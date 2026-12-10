@@ -1,0 +1,1 @@
+Temporary trigger for the signing smoke test after GitHub Secrets were updated.
