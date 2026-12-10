@@ -69,12 +69,28 @@ jobs:
         curl -fL "${BASE}/libmihomo-android-v${VERSION}.aar.sha256" -o "app/libs/libmihomo-android-v${VERSION}.aar.sha256"
         (cd app/libs && sha256sum -c libmihomo-android-v${VERSION}.aar.sha256)
 
-    - name: Verify release signing keystore
+    - name: Prepare private release signing key
+      env:
+        BUNKER_PARSER_KEYSTORE_BASE64: ${{ secrets.BUNKER_PARSER_KEYSTORE_BASE64 }}
+        BUNKER_PARSER_STORE_PASSWORD: ${{ secrets.BUNKER_PARSER_STORE_PASSWORD }}
+        BUNKER_PARSER_KEY_ALIAS: ${{ secrets.BUNKER_PARSER_KEY_ALIAS }}
+        BUNKER_PARSER_KEY_PASSWORD: ${{ secrets.BUNKER_PARSER_KEY_PASSWORD }}
       run: |
-        if [ ! -s "keystore/bunker.jks" ]; then
-          echo "::error::Release signing keystore is missing. Refusing to publish an unsigned or debug-signed APK."
-          exit 1
-        fi
+        for name in BUNKER_PARSER_KEYSTORE_BASE64 BUNKER_PARSER_STORE_PASSWORD BUNKER_PARSER_KEY_ALIAS BUNKER_PARSER_KEY_PASSWORD; do
+          if [ -z "${!name}" ]; then
+            echo "::error::Missing required GitHub Actions secret: $name"
+            exit 1
+          fi
+        done
+        KEY_DIR="$RUNNER_TEMP/bunker-signing"
+        mkdir -p "$KEY_DIR"
+        printf '%s' "$BUNKER_PARSER_KEYSTORE_BASE64" | base64 --decode > "$KEY_DIR/bunker.jks"
+        test -s "$KEY_DIR/bunker.jks"
+        keytool -list -keystore "$KEY_DIR/bunker.jks" -storepass "$BUNKER_PARSER_STORE_PASSWORD" -alias "$BUNKER_PARSER_KEY_ALIAS" >/dev/null
+        echo "BUNKER_PARSER_KEYSTORE_PATH=$KEY_DIR/bunker.jks" >> "$GITHUB_ENV"
+        echo "BUNKER_PARSER_STORE_PASSWORD=$BUNKER_PARSER_STORE_PASSWORD" >> "$GITHUB_ENV"
+        echo "BUNKER_PARSER_KEY_ALIAS=$BUNKER_PARSER_KEY_ALIAS" >> "$GITHUB_ENV"
+        echo "BUNKER_PARSER_KEY_PASSWORD=$BUNKER_PARSER_KEY_PASSWORD" >> "$GITHUB_ENV"
 
     - name: Build APK with Gradle
       run: |
