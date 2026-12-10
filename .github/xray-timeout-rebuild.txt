@@ -1,0 +1,1 @@
+Rebuild after correcting the source patch application in scripts/build-xray-aar.sh.
