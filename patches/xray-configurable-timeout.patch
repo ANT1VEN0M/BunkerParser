@@ -10,7 +10,7 @@ diff --git a/libv2ray_utils.go b/libv2ray_utils.go
  	config, err := coreserial.LoadJSONConfig(strings.NewReader(ConfigureFileContent))
  	if err != nil {
  		return -1, fmt.Errorf("config load error: %w", err)
-@@ -91,11 +91,16 @@ func MeasureOutboundDelay(ConfigureFileContent string, url string) (int64, error
+@@ -91,11 +91,17 @@ func MeasureOutboundDelay(ConfigureFileContent string, url string) (int64, error
  		return -1, fmt.Errorf("startup failed: %w", err)
  	}
  	defer inst.Close()
@@ -37,14 +37,14 @@ diff --git a/libv2ray_utils.go b/libv2ray_utils.go
  		DisableKeepAlives:   false,
  		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
  			dest, err := corenet.ParseDestination(fmt.Sprintf("%s:%s", network, addr))
-@@ -117,7 +122,7 @@ func measureInstDelay(ctx context.Context, inst *core.Instance, url string) (int
+@@ -117,6 +122,6 @@ func measureInstDelay(ctx context.Context, inst *core.Instance, url string) (int
  
  	client := &http.Client{
  		Transport: tr,
 -		Timeout:   12 * time.Second,
 +		Timeout:   timeout,
  	}
-@@ -125,8 +130,7 @@ func measureInstDelay(ctx context.Context, inst *core.Instance, url string) (int
+@@ -125,5 +130,4 @@ func measureInstDelay(ctx context.Context, inst *core.Instance, url string) (int
  
  	defer tr.CloseIdleConnections()
  
