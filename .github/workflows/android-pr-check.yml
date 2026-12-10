@@ -41,8 +41,39 @@ jobs:
           curl -fsSL "${BASE}/libmihomo-android-v${VERSION}.aar.sha256" -o app/libs/libmihomo-android-v${VERSION}.aar.sha256
           (cd app/libs && sha256sum -c libmihomo-android-v${VERSION}.aar.sha256)
 
-      - name: Compile debug Kotlin
+      - name: Verify no private signing key is tracked
+        shell: bash
+        run: |
+          if git ls-files | grep -Ei '(^|/)(keystore|signing)(/|$)|\\.(jks|keystore|p12|pfx)
+; then
+            echo "::error::A private signing key file is tracked in Git."
+            exit 1
+          fi
+
+      - name: Create temporary CI-only release signing key
+        shell: bash
+        run: |
+          KEYSTORE="$RUNNER_TEMP/bunkerparser-ci-test.p12"
+          keytool -genkeypair -noprompt -alias ci-test -keyalg RSA -keysize 2048 -validity 2 \
+            -storetype PKCS12 -keystore "$KEYSTORE" \
+            -storepass ci-test-only -keypass ci-test-only \
+            -dname "CN=BunkerParser CI Test"
+          {
+            echo "BUNKER_PARSER_KEYSTORE_PATH=$KEYSTORE"
+            echo "BUNKER_PARSER_STORE_PASSWORD=ci-test-only"
+            echo "BUNKER_PARSER_KEY_ALIAS=ci-test"
+            echo "BUNKER_PARSER_KEY_PASSWORD=ci-test-only"
+          } >> "$GITHUB_ENV"
+
+      - name: Build debug and release variants
         run: |
           chmod +x gradlew
           echo "sdk.dir=$ANDROID_HOME" > local.properties
-          ./gradlew :app:compileDebugKotlin --no-daemon
+          ./gradlew :app:assembleDebug :app:assembleRelease --no-daemon
+
+      - name: Verify CI release APK signature
+        shell: bash
+        run: |
+          APK="$(find app/build/outputs/apk/release -type f -name '*.apk' | head -n 1)"
+          test -n "$APK"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose "$APK"
