@@ -1,4 +1,4 @@
-# BUNKER PARSER v1.3.2 ⚡
+# BUNKER PARSER v1.3.3 ⚡
 
 <p align="center">
   <b>Кибернетический автономный парсер и чекер прокси/нод для Android</b><br>
@@ -50,7 +50,7 @@
 - 🌐 **Официальный портал Бункера**: [ant1ven0m.github.io/Bunker-Auto-Engine](https://ant1ven0m.github.io/Bunker-Auto-Engine/)
 - 💻 **BunkerVPN для Windows PC (v1.0.18)**: [Репозиторий Windows](https://github.com/ANT1VEN0M/BunkerVPN-Windows)
 - 📱 **BunkerVPN для Android (v1.4.10)**: [Репозиторий Android](https://github.com/ANT1VEN0M/BunkerVPN)
-- 📡 **Bunker URL Test для Android (v1.1.3 Universal)**: [Репозиторий Bunker-Url-Test](https://github.com/ANT1VEN0M/Bunker-Url-Test)
+- 📡 **Bunker URL Test для Android (v1.1.4 Universal)**: [Репозиторий Bunker-Url-Test](https://github.com/ANT1VEN0M/Bunker-Url-Test)
 - 🔌 **Фирменные плагины Telegram**: [Bunker Neon Loader v1.3.1 & Chat Translator v1.2.7](https://github.com/ANT1VEN0M/Bunker-Auto-Engine/tree/main/plugins)
 - 👑 **Создатель / Поддержка**: [@k0tlux](https://t.me/k0tlux)
 - 💳 **Поддержать проект (Донат)**: [Ozon Банк](https://finance.ozon.ru/apps/sbp/ozonbankpay/01a1daa7-59df-7009-9fee-796763044ce6)
