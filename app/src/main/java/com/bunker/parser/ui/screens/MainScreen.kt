@@ -693,14 +693,14 @@ fun MainScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Параллельные потоки (Turbo)", color = TextSecondary, fontSize = 12.sp)
+                            Text("Параллельные потоки", color = TextSecondary, fontSize = 12.sp)
                             Text("$workers потоков", color = Color(0xFFEF4444), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         Slider(
                             value = workers.toFloat(),
                             onValueChange = { viewModel.setWorkers(it.toInt()) },
-                            valueRange = 8f..64f,
-                            steps = 13,
+                            valueRange = 1f..4f,
+                            steps = 2,
                             colors = SliderDefaults.colors(
                                 thumbColor = Color(0xFFEF4444),
                                 activeTrackColor = Color(0xFFDC2626),
