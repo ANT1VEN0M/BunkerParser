@@ -86,12 +86,12 @@ object CoreNativeManager {
         }
     }
 
-    fun measureOutboundDelay(config: String, testUrl: String): Long {
+    fun measureOutboundDelay(config: String, testUrl: String, timeoutMs: Int): Long {
         if (!initialized.get()) {
             return -1L
         }
         return try {
-            Libv2ray.measureOutboundDelay(config, testUrl)
+            Libv2ray.measureOutboundDelay(config, testUrl, timeoutMs.toLong())
         } catch (_: Throwable) {
             -1L
         }
