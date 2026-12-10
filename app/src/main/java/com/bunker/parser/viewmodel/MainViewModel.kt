@@ -12,6 +12,7 @@ import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bunker.parser.core.CheckEngine
+import com.bunker.parser.core.CoreEngine
 import com.bunker.parser.core.CoreNativeManager
 import com.bunker.parser.core.UriParser
 import com.bunker.parser.model.BunkerCloudFeed
@@ -40,6 +41,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val checkEngine = CheckEngine()
 
     private val _selectedMode = MutableStateFlow(ParseMode.MIX)
+    private val _selectedCoreEngine = MutableStateFlow(CoreEngine.XRAY)
+    val selectedCoreEngine: StateFlow<CoreEngine> = _selectedCoreEngine.asStateFlow()
     val selectedMode: StateFlow<ParseMode> = _selectedMode.asStateFlow()
 
     private val _minServices = MutableStateFlow(1)
@@ -152,6 +155,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    fun setCoreEngine(engine: CoreEngine) { _selectedCoreEngine.value = engine }
 
     fun setMode(mode: ParseMode) {
         _selectedMode.value = mode
@@ -340,7 +345,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
-            if (!CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)) {
+            if (_selectedCoreEngine.value == CoreEngine.XRAY && !CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)) {
                 _uiEvents.emit("❌ Не удалось запустить Xray Core. Проверьте ресурсы приложения и повторите запуск.")
                 return@launch
             }
@@ -351,7 +356,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 minServices = _minServices.value,
                 workers = _workers.value,
                 timeoutSec = _timeoutSeconds.value,
-                onlyFactoryPorts = _onlyFactoryPorts.value
+                onlyFactoryPorts = _onlyFactoryPorts.value,
+                coreEngine = _selectedCoreEngine.value
             )
         }
     }
