@@ -1,0 +1,1 @@
+Performance regression build: stop probing after minServices is met.
