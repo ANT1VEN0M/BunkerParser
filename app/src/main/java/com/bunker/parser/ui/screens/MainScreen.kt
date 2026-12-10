@@ -713,7 +713,7 @@ fun MainScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Таймаут проверки", color = TextSecondary, fontSize = 12.sp)
+                            Text(if (selectedCoreEngine == CoreEngine.MIHOMO) "Таймаут Mihomo" else "Таймаут (для Xray — системный)", color = TextSecondary, fontSize = 12.sp)
                             Text(String.format("%.1f сек", timeoutSec), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         Slider(
