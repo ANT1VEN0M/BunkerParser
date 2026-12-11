@@ -470,6 +470,32 @@ object GeoIpManager {
     }
 
     /**
+     * Non-blocking country hint for the hot scan path.
+     * Never performs DNS or external GeoIP requests while a checker worker is occupied.
+     */
+    suspend fun resolveCountryFast(item: CheckItem): Pair<String, String> = withContext(Dispatchers.Default) {
+        val host = item.host.trim()
+        if (host.isEmpty()) return@withContext "" to "Планета 🌐"
+        cache[host]?.let { return@withContext it }
+
+        val generatedBunkerRemark = item.origRemark.contains("BUNKER", ignoreCase = true)
+        if (!generatedBunkerRemark) {
+            val fromRemark = extractCountryFromRemark(item.origRemark)
+            if (fromRemark != null) {
+                val result = fromRemark to getCountryName(fromRemark)
+                cache[host] = result
+                return@withContext result
+            }
+        }
+
+        val fromDomain = extractCountryFromDomain(host)
+        val result = if (fromDomain != null) fromDomain to getCountryName(fromDomain)
+            else "" to "Планета 🌐"
+        cache[host] = result
+        result
+    }
+
+    /**
      * Resolves the country for a CheckItem using Remark -> Domain -> Host DNS -> Online GeoIP.
      */
     suspend fun resolveCountry(item: CheckItem): Pair<String, String> = withContext(Dispatchers.IO) {
