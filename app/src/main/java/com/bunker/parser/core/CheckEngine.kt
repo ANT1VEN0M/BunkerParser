@@ -95,7 +95,7 @@ class CheckEngine {
         val deadCounter = AtomicInteger(0)
 
         val startTime = System.currentTimeMillis()
-        val workerPoolSize = workers.coerceIn(1, 4)
+        val workerPoolSize = workers.coerceIn(1, 24)
 
         _stats.value = CheckerStats(
             total = total,
@@ -177,14 +177,12 @@ class CheckEngine {
                             val configJson = if (isHy2) null else XrayConfigBuilder.buildConfig(item.rawUri)
                             if (configJson != null) {
                                 val timeoutMs = (timeoutSec * 1000).toInt().coerceIn(1000, 6000)
-                                val passed = coroutineScope {
-                                    checks.map { (tag, url) ->
-                                        async(Dispatchers.IO) {
-                                            tag to CoreNativeManager.measureOutboundDelay(configJson, url, timeoutMs)
-                                        }
-                                    }.awaitAll()
-                                }
-                                for ((tag, ping) in passed) {
+                                // Match the proven v1.2.4 scheduling model: many node workers,
+                                // one Xray probe at a time per worker. Avoid spawning four
+                                // native Xray instances for every node simultaneously.
+                                for ((tag, url) in checks) {
+                                    if (!isRunningFlag.get()) break
+                                    val ping = CoreNativeManager.measureOutboundDelay(configJson, url, timeoutMs)
                                     if (ping > 0) {
                                         services.add(tag)
                                         pings.add(ping)
