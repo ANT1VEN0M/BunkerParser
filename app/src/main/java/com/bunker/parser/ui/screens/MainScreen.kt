@@ -699,8 +699,8 @@ fun MainScreen(
                         Slider(
                             value = workers.toFloat(),
                             onValueChange = { viewModel.setWorkers(it.toInt()) },
-                            valueRange = 1f..4f,
-                            steps = 2,
+                            valueRange = 1f..24f,
+                            steps = 22,
                             colors = SliderDefaults.colors(
                                 thumbColor = Color(0xFFEF4444),
                                 activeTrackColor = Color(0xFFDC2626),
