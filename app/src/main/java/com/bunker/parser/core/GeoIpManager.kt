@@ -489,10 +489,15 @@ object GeoIpManager {
         }
 
         val fromDomain = extractCountryFromDomain(host)
-        val result = if (fromDomain != null) fromDomain to getCountryName(fromDomain)
-            else "" to "Планета 🌐"
-        cache[host] = result
-        result
+        if (fromDomain != null) {
+            val result = fromDomain to getCountryName(fromDomain)
+            cache[host] = result
+            return@withContext result
+        }
+
+        // Do not cache the unknown-country placeholder. The post-scan GeoIP
+        // pass must still be able to resolve this host through DNS/online lookup.
+        "" to "Планета 🌐"
     }
 
     /**
