@@ -278,6 +278,33 @@ class CheckEngine {
             workerJobs.joinAll()
             if (coreEngine == CoreEngine.MIHOMO) MihomoCoreManager.stop()
 
+            // GeoIP is deliberately outside the scan hot path. Resolve countries
+            // after node checks finish, with bounded concurrency, then refresh results.
+            if (verifiedList.isNotEmpty()) {
+                _stats.value = _stats.value.copy(
+                    currentBatch = "Проверка завершена. Определяю страны для ${verifiedList.size} узлов..."
+                )
+                val geoSemaphore = kotlinx.coroutines.sync.Semaphore(8)
+                val enriched = coroutineScope {
+                    verifiedList.map { result ->
+                        async(Dispatchers.IO) {
+                            geoSemaphore.withPermit {
+                                val (code, name) = GeoIpManager.resolveCountry(result.item)
+                                result.copy(
+                                    countryCode = code,
+                                    countryName = name,
+                                    flag = GeoIpManager.getFlagEmoji(code)
+                                )
+                            }
+                        }
+                    }.awaitAll()
+                }
+                synchronized(listLock) {
+                    verifiedList.clear()
+                    verifiedList.addAll(enriched)
+                }
+            }
+
             // Final sort and format on completion
             publishFormattedResults(verifiedList, listLock, mode)
 
