@@ -211,7 +211,7 @@ class CheckEngine {
                         val processed = processedCounter.incrementAndGet()
                         if (passesFilter) {
                             aliveCounter.incrementAndGet()
-                            val (geoCode, countryName) = GeoIpManager.resolveCountry(item)
+                            val (geoCode, countryName) = GeoIpManager.resolveCountryFast(item)
                             val flag = GeoIpManager.getFlagEmoji(geoCode)
 
                             val result = CheckResult(
