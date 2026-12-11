@@ -171,16 +171,20 @@ class CheckEngine {
                         }
 
                         if (coreEngine == CoreEngine.XRAY) {
-                            // Xray-only path. Hy2 is deliberately reported unsupported here;
-                            // it is checked only when the user explicitly selects Mihomo.
+                            // Keep Xray probes parallel, as in the fast original checker.
+                            // Sequential probing made every failed service add another full timeout.
                             val isHy2 = item.scheme in listOf("hysteria2", "hy2")
                             val configJson = if (isHy2) null else XrayConfigBuilder.buildConfig(item.rawUri)
                             if (configJson != null) {
-                                val requiredServices = minServices.coerceAtLeast(1)
-                                for ((tag, url) in checks) {
-                                    if (services.size >= requiredServices) break
-                                    val timeoutMs = (timeoutSec * 1000).toInt().coerceIn(1000, 6000)
-                                    val ping = CoreNativeManager.measureOutboundDelay(configJson, url, timeoutMs)
+                                val timeoutMs = (timeoutSec * 1000).toInt().coerceIn(1000, 6000)
+                                val passed = coroutineScope {
+                                    checks.map { (tag, url) ->
+                                        async(Dispatchers.IO) {
+                                            tag to CoreNativeManager.measureOutboundDelay(configJson, url, timeoutMs)
+                                        }
+                                    }.awaitAll()
+                                }
+                                for ((tag, ping) in passed) {
                                     if (ping > 0) {
                                         services.add(tag)
                                         pings.add(ping)
