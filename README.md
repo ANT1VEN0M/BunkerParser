@@ -86,3 +86,8 @@
 ### Выбор движка проверки
 
 Xray и Mihomo запускаются строго отдельно — выбранный пользователем движок проверяет весь список без автоматического переключения на второй. Параллельность ограничена пулом рабочих потоков, чтобы не перегружать устройство. Таймаут в настройках применяется к URLTest Mihomo; Xray использует ту же настройку таймаута: для проверки отключён повторный запрос, а время ожидания HTTP/TLS ограничено выбранным значением.
+
+
+### Xray scan scheduling compatibility
+
+The Xray checker uses the v1.2.4 scheduling model: 12 default node workers (configurable from 1 to 24), with service probes executed sequentially inside each worker. This avoids multiplying native Xray instances per node while retaining node-level parallelism. Xray and Mihomo remain independently selectable.
