@@ -91,3 +91,8 @@ Xray и Mihomo запускаются строго отдельно — выбр
 ### Xray scan scheduling compatibility
 
 The Xray checker uses the v1.2.4 scheduling model: 12 default node workers (configurable from 1 to 24), with service probes executed sequentially inside each worker. This avoids multiplying native Xray instances per node while retaining node-level parallelism. Xray and Mihomo remain independently selectable.
+
+
+### GeoIP without slowing node checks
+
+Country lookup runs after the scan workers finish, with at most eight concurrent lookups. The fast scan path only uses cached/remark/domain hints and does not cache an unknown-country placeholder, so the later DNS/GeoIP pass can resolve it accurately.
