@@ -120,7 +120,7 @@ jobs:
           🐈‍⬛ **BUNKER PARSER v${{ steps.version.outputs.version }} ДЛЯ ANDROID**
 
           ### Что внутри
-          - Проверка узлов через Xray с резервной проверкой Mihomo.
+          - Независимый выбор Xray или Mihomo для проверки узлов; автоматического fallback между движками нет.
           - Раздельная проверка Telegram, YouTube, ChatGPT и Gemini; отдельный профиль для БС.
           - Импорт популярных форматов прокси, включая VLESS, VMess, Trojan, Shadowsocks и поддерживаемые Hysteria2.
           - Оценка качества узлов по числу доступных сервисов и измеренному пингу.
