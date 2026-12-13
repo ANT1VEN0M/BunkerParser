@@ -262,10 +262,12 @@ class CheckEngine {
                             if (configJson != null) {
                                 // TCP is only a fast pre-filter. UDP-based Hy2 must still reach the core test.
                                 val preTcp = probeTcpPing(item.host, item.port, tcpTimeout)
-                                val isDomain = item.host.contains(".") && !item.host.all { it.isDigit() || it == '.' }
                                 val isHy2 = item.scheme in listOf("hysteria2", "hy2")
-    
-                                if (preTcp > 0 || isDomain || isHy2) {
+
+                                // Unreachable TCP endpoints cannot carry a TCP proxy session.
+                                // Do not bypass this filter for domains: dead domains were entering
+                                // expensive native HTTP probes. Hysteria2 is UDP-based and bypasses it.
+                                if (preTcp > 0 || isHy2) {
                                     // TCP is only a reachability pre-filter, not a proxy latency sample.
     
                                     // Native Xray bridge serializes calls. Check only until the selected service threshold is met.
