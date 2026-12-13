@@ -2,12 +2,14 @@ package com.bunker.parser.core
 
 import android.content.Context
 import android.util.Base64
+import android.util.Log
 import com.bunker.parser.model.CheckItem
 import io.github.oviron.libmihomo.Clash
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -17,21 +19,44 @@ import kotlin.coroutines.resume
 
 /** One embedded Mihomo instance checks the complete batch through native proxy adapters. */
 object MihomoCoreManager {
-    private var ready = false
+    @Volatile private var ready = false
+    @Volatile private var lastFailure = ""
     private val names = HashMap<Int, String>()
     private val nativeActionMutex = Mutex()
 
+    fun failureReason(): String = lastFailure.ifBlank { "причина не получена" }
+
     suspend fun prepare(context: Context, items: List<CheckItem>): Boolean = withContext(Dispatchers.IO) {
+        ready = false
+        lastFailure = ""
+        names.clear()
+        var stage = "загрузка native-библиотеки"
+
+        fun fail(reason: String): Boolean {
+            ready = false
+            lastFailure = (stage + ": " + reason).take(200)
+            Log.e("BunkerParser/Mihomo", lastFailure)
+            return false
+        }
+
         try {
             Clash.load(context.applicationInfo.nativeLibraryDir)
-            check(Clash.isLoaded())
+            check(Clash.isLoaded()) { "Clash.load не загрузил библиотеку" }
+            check(Clash.bridgeABI() == Clash.EXPECTED_BRIDGE_ABI) { "несовместимый bridge ABI" }
+
+            stage = "подготовка прокси"
             val proxies = items.mapNotNull { item ->
                 val name = "BK_" + item.seq
                 buildProxy(item, name)?.also { names[item.seq] = name }
             }
-            if (proxies.isEmpty()) return@withContext false
-            val home = File(context.filesDir, "mihomo-check").apply { mkdirs() }
-            File(home, "config.yaml").writeText(buildString {
+            if (proxies.isEmpty()) return@withContext fail("нет поддерживаемых конфигураций в партии")
+
+            stage = "запись конфига"
+            val home = File(context.filesDir, "mihomo-check").apply {
+                check(exists() || mkdirs()) { "не удалось создать рабочую папку" }
+            }
+            val configFile = File(home, "config.yaml")
+            configFile.writeText(buildString {
                 appendLine("mixed-port: 17891")
                 appendLine("allow-lan: false")
                 appendLine("bind-address: 127.0.0.1")
@@ -43,24 +68,53 @@ object MihomoCoreManager {
                 appendLine("rules:")
                 appendLine("  - MATCH,DIRECT")
             })
+
+            stage = "проверка YAML"
+            val validationRaw = withTimeout(10_000) {
+                suspendCancellableCoroutine<String?> { c ->
+                    val action = JSONObject()
+                        .put("id", "bk-validate-" + System.nanoTime())
+                        .put("method", "validateConfig")
+                        .put("data", configFile.absolutePath)
+                        .toString()
+                    Clash.invokeAction(action) { raw ->
+                        if (c.isActive) c.resume(raw)
+                    }
+                }
+            }
+            val validation = JSONObject(validationRaw.orEmpty())
+            if (validation.optInt("code", -1) != 0) {
+                return@withContext fail(validation.optString("data").ifBlank { "не удалось проверить YAML" })
+            }
+            val validationError = validation.optString("data")
+            if (validationError.isNotBlank()) return@withContext fail(validationError)
+
+            stage = "запуск и применение конфига"
             val init = JSONObject().put("home-dir", home.absolutePath)
                 .put("version", android.os.Build.VERSION.SDK_INT).toString()
             val error = withTimeout(60_000) {
                 suspendCancellableCoroutine<String?> { c ->
-                    Clash.quickSetup(init, "{}") { result -> if (c.isActive) c.resume(result) }
+                    Clash.quickSetup(init, "{}") { result ->
+                        if (c.isActive) c.resume(result)
+                    }
                 }
             }
-            ready = error.isNullOrBlank()
-            ready
-        } catch (_: Throwable) {
-            ready = false
-            false
+            if (error == null) return@withContext fail("quickSetup вернул пустой ответ")
+            if (error.isNotBlank()) return@withContext fail(error)
+
+            ready = true
+            lastFailure = ""
+            true
+        } catch (e: TimeoutCancellationException) {
+            fail("тайм-аут")
+        } catch (e: Throwable) {
+            fail(e.javaClass.simpleName + ": " + (e.message ?: "без описания"))
         }
     }
 
     suspend fun test(item: CheckItem, checks: List<Pair<String, String>>): Map<String, Long> = nativeActionMutex.withLock {
         if (!ready) return@withLock emptyMap()
-        val proxy = names[item.seq] ?: return emptyMap()
+        val proxy = names[item.seq] ?: return@withLock emptyMap()
         val passed = linkedMapOf<String, Long>()
         for ((tag, url) in checks) {
             val delay = try { withTimeout(8_000) {
@@ -83,6 +137,24 @@ object MihomoCoreManager {
             if (delay > 0) passed[tag] = delay
         }
         passed
+    }
+
+    suspend fun stopAndWait() = nativeActionMutex.withLock {
+        if (ready && Clash.isLoaded()) {
+            try {
+                withTimeout(3_000) {
+                    suspendCancellableCoroutine<Unit> { c ->
+                        val action = JSONObject().put("id", "bk-stop-" + System.nanoTime())
+                            .put("method", "stopListener").put("data", "").toString()
+                        Clash.invokeAction(action) { if (c.isActive) c.resume(Unit) }
+                    }
+                }
+            } catch (_: Throwable) {
+                Log.w("BunkerParser/Mihomo", "stopListener did not confirm shutdown")
+            }
+        }
+        ready = false
+        names.clear()
     }
 
     fun stop() {
