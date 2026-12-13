@@ -21,6 +21,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 
+private const val MIHOMO_BATCH_SIZE = 512
+
 class CheckEngine {
     private val _stats = MutableStateFlow(CheckerStats())
     val stats: StateFlow<CheckerStats> = _stats.asStateFlow()
@@ -145,20 +147,22 @@ class CheckEngine {
             currentBatch = "Старт Xray + Mihomo Core ($workerPoolSize безопасных потока, режим ${mode.title})..."
         )
 
-        // Mihomo native runtime is initialized lazily only if Xray cannot verify a node.
-        // This keeps the primary Xray path isolated from a possible native Mihomo startup crash.
-        var mihomoReady = false
-        var mihomoInitAttempted = false
-        val mihomoInitMutex = Mutex()
-
+        // Keep the native Mihomo config bounded. A single config containing tens of
+        // thousands of nodes can stall or exhaust memory before fallback checks begin.
         engineJob = launch {
-            val channel = Channel<CheckItem>(capacity = Channel.BUFFERED)
             val listLock = Any()
             var lastUiUpdateMs = System.currentTimeMillis()
 
-            // Producer: sends items into channel sequentially
-            launch(Dispatchers.IO) {
-                for (item in targetItems) {
+            for (batchItems in targetItems.chunked(MIHOMO_BATCH_SIZE)) {
+                // One Mihomo profile per bounded batch; Xray remains the primary checker.
+                var mihomoReady = false
+                var mihomoInitAttempted = false
+                val mihomoInitMutex = Mutex()
+                val channel = Channel<CheckItem>(capacity = Channel.BUFFERED)
+
+                // Producer: sends this batch into the channel sequentially
+                launch(Dispatchers.IO) {
+                    for (item in batchItems) {
                     if (!isRunningFlag.get()) break
                     channel.send(item)
                 }
@@ -267,11 +271,11 @@ class CheckEngine {
                         if (services.size < minServices) {
                             val canUseMihomo = mihomoInitMutex.withLock {
                                 if (!mihomoInitAttempted) {
-                                    mihomoReady = MihomoCoreManager.prepare(context, targetItems)
+                                    mihomoReady = MihomoCoreManager.prepare(context, batchItems)
                                     mihomoInitAttempted = true
                                     if (!mihomoReady) {
                                         _stats.value = _stats.value.copy(
-                                            currentBatch = "Mihomo не запустился — продолжаю проверку Xray"
+                                            currentBatch = "Mihomo не запустился: ${MihomoCoreManager.failureReason()}; продолжаю Xray"
                                         )
                                     }
                                 }
@@ -346,7 +350,7 @@ class CheckEngine {
                             ratePerSec = rate,
                             isRunning = isRunningFlag.get(),
                             isPaused = isPausedFlag.get(),
-                            currentBatch = "${item.scheme.uppercase()} ${item.host}:${item.port}"
+                            currentBatch = if (mihomoInitAttempted && !mihomoReady) {\n                                "${item.scheme.uppercase()} ${item.host}:${item.port} | Mihomo: ${MihomoCoreManager.failureReason()}"\n                            } else {\n                                "${item.scheme.uppercase()} ${item.host}:${item.port}"\n                            }
                         )
 
                         // Throttled results list emission:
@@ -375,8 +379,10 @@ class CheckEngine {
                 }
             }
 
-            workerJobs.joinAll()
-            MihomoCoreManager.stop()
+                workerJobs.joinAll()
+                // Wait for native shutdown before the next batch reuses the same listener port.
+                MihomoCoreManager.stopAndWait()
+            }
 
             // Final sort and format on completion
             publishFormattedResults(verifiedList, listLock, mode)
