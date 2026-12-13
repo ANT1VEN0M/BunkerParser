@@ -679,7 +679,7 @@ fun MainScreen(
                 }
             }
 
-            // Item 3.5: Bunker Cloud Sync Card (Instant 1-Click Feeds from Auto-Engine)
+            // Item 3.5: Bunker Cloud — public Russian-focused GitHub subscriptions
             item {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -690,9 +690,7 @@ fun MainScreen(
                         Brush.horizontalGradient(listOf(Color(0xFFDC2626), Color(0xFF550E13)))
                     )
                 ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp)
-                    ) {
+                    Column(modifier = Modifier.padding(10.dp)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -710,7 +708,7 @@ fun MainScreen(
                                 )
                             }
                             Text(
-                                "СВЕЖИЕ СЕРВЕРЫ",
+                                "GITHUB FEEDS",
                                 color = Color(0xFFEF4444),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -719,97 +717,60 @@ fun MainScreen(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            "Загрузка проверенных рабочих нод из автопилота в 1 клик:",
+                            "Публичные российские подборки. Загрузи список и проверь узлы прямо в приложении.",
                             color = Color(0xFFA3A3A3),
                             fontSize = 10.sp
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        // Row 1: Bunker Auto-Engine Feeds (Mix, BS, Gold)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(BunkerCloudFeed.MIX, BunkerCloudFeed.BS, BunkerCloudFeed.GOLD).forEach { feed ->
-                                OutlinedButton(
-                                    onClick = { viewModel.loadFromCloud(feed) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color(0xFF1C0E11),
-                                        contentColor = Color.White
-                                    ),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF551A1E))
-                                ) {
-                                    Text(
-                                        "${feed.iconEmoji} ${feed.title}",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
+                        listOf(
+                            listOf(BunkerCloudFeed.BLACK_TOP_150, BunkerCloudFeed.BLACK_VLESS_FULL),
+                            listOf(BunkerCloudFeed.WHITE_MOBILE, BunkerCloudFeed.WHITE_CIDR_CHECKED)
+                        ).forEach { rowFeeds ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                rowFeeds.forEach { feed ->
+                                    OutlinedButton(
+                                        onClick = { viewModel.loadFromCloud(feed) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp),
+                                        shape = RoundedCornerShape(8.dp),
+                                        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp),
+                                        colors = ButtonDefaults.outlinedButtonColors(
+                                            containerColor = Color(0xFF1C0E11),
+                                            contentColor = Color.White
+                                        ),
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            Color(0xFF551A1E)
+                                        )
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Text(
+                                                "${feed.iconEmoji} ${feed.title}",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                feed.subtitle,
+                                                fontSize = 8.sp,
+                                                color = Color(0xFFB8A7A7),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
                                 }
                             }
+                            Spacer(modifier = Modifier.height(6.dp))
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        // Row 2: Special & Anti-DPI (Game, WARP, Factory)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(BunkerCloudFeed.DISCORD, BunkerCloudFeed.WARP, BunkerCloudFeed.FACTORY).forEach { feed ->
-                                OutlinedButton(
-                                    onClick = { viewModel.loadFromCloud(feed) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color(0xFF190C0F),
-                                        contentColor = Color.White
-                                    ),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF441518))
-                                ) {
-                                    Text(
-                                        "${feed.iconEmoji} ${feed.title}",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
-                        // Row 3: RKP Feeds & All Keys (RKP WL, RKP BL, All Keys)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            listOf(BunkerCloudFeed.RKP_WL, BunkerCloudFeed.RKP_BL, BunkerCloudFeed.ALL_KEYS).forEach { feed ->
-                                OutlinedButton(
-                                    onClick = { viewModel.loadFromCloud(feed) },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(38.dp),
-                                    shape = RoundedCornerShape(8.dp),
-                                    contentPadding = PaddingValues(horizontal = 4.dp),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = Color(0xFF1A1224),
-                                        contentColor = Color(0xFFA855F7)
-                                    ),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF581C87))
-                                ) {
-                                    Text(
-                                        "${feed.iconEmoji} ${feed.title}",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-                        }
+                        Text(
+                            "Автор источника: igareck · github.com/igareck/vpn-configs-for-russia",
+                            color = Color(0xFF8F8585),
+                            fontSize = 9.sp
+                        )
                     }
                 }
             }
