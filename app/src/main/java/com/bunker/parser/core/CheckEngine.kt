@@ -35,6 +35,8 @@ class CheckEngine {
     private val isRunningFlag = AtomicBoolean(false)
     private val isPausedFlag = AtomicBoolean(false)
     private var engineJob: Job? = null
+    private val runGeneration = AtomicInteger(0)
+    @Volatile private var activeEngineType: CheckerEngineType? = null
 
     // DNS Cache to eliminate repeated DNS queries across thousands of nodes
     private val dnsCache = ConcurrentHashMap<String, InetAddress?>()
@@ -57,17 +59,19 @@ class CheckEngine {
     }
 
     fun stop() {
+        runGeneration.incrementAndGet()
         isRunningFlag.set(false)
         isPausedFlag.set(false)
         val stoppingJob = engineJob
         stoppingJob?.cancel()
-        // Do not call the native bridge while workers may still be inside it.
-        // Cleanup runs only after the cancelled engine and all its children finish.
-        stoppingJob?.invokeOnCompletion {
-            CoroutineScope(Dispatchers.IO).launch {
-                MihomoCoreManager.stopAndWait()
+        // Xray and Mihomo are independent native engines. Never call Mihomo's
+        // bridge when the active run belongs to Xray.
+        if (activeEngineType == CheckerEngineType.MIHOMO) {
+            stoppingJob?.invokeOnCompletion {
+                CoroutineScope(Dispatchers.IO).launch { MihomoCoreManager.stopAndWait() }
             }
         }
+        activeEngineType = null
         _stats.value = _stats.value.copy(isRunning = false, isPaused = false)
     }
 
@@ -137,10 +141,16 @@ class CheckEngine {
         if (items.isEmpty()) return@withContext
         DiagnosticLog.event("CHECK requested | engine=${engineType.title} mode=${mode.title} nodes=${items.size} minServices=$minServices workers=$workers timeout=${timeoutSec}s")
         val previousJob = engineJob
+        val previousEngine = activeEngineType
         stop()
-        previousJob?.join()
-        // Wait for the previous native listener to release its port before a new mode starts.
-        MihomoCoreManager.stopAndWait()
+        // Only wait for a previous Mihomo run: Xray's synchronous native probe can
+        // take much longer than its UI timeout, but it does not own Mihomo's bridge.
+        if (previousEngine == CheckerEngineType.MIHOMO) {
+            previousJob?.join()
+            MihomoCoreManager.stopAndWait()
+        }
+        val myRun = runGeneration.incrementAndGet()
+        activeEngineType = engineType
 
         val allowedPorts = setOf(443, 53)
         val targetItems = if (onlyFactoryPorts) {
@@ -223,14 +233,14 @@ class CheckEngine {
             val workerJobs = (1..workerPoolSize).map {
                 launch(Dispatchers.IO) {
                     for (item in channel) {
-                        if (!isRunningFlag.get()) break
+                        if (!isRunningFlag.get() || runGeneration.get() != myRun) break
 
                         // Pause gate: gently suspend if user clicked pause
                         while (isPausedFlag.get()) {
-                            if (!isRunningFlag.get()) break
+                            if (!isRunningFlag.get() || runGeneration.get() != myRun) break
                             delay(250)
                         }
-                        if (!isRunningFlag.get()) break
+                        if (!isRunningFlag.get() || runGeneration.get() != myRun) break
 
                         val nodeIndex = startedCounter.incrementAndGet()
                         if (nodeIndex <= 10 || nodeIndex % 25 == 0) {
@@ -278,6 +288,10 @@ class CheckEngine {
                             isAlive = services.isNotEmpty()
                             finalPing = stablePing(pings)
                         }
+
+                        // A synchronous native call may outlive coroutine cancellation.
+                        // Discard its result if the user has switched engines meanwhile.
+                        if (runGeneration.get() != myRun) return@launch
 
                         // УСЛОВИЕ ПРОХОЖДЕНИЯ:
                         val passesFilter = isAlive && services.isNotEmpty() && (
@@ -355,15 +369,17 @@ class CheckEngine {
 
                 workerJobs.joinAll()
                 // Wait for native shutdown before the next batch reuses the same listener port.
-                MihomoCoreManager.stopAndWait()
+                if (engineType == CheckerEngineType.MIHOMO) MihomoCoreManager.stopAndWait()
             }
 
+            if (runGeneration.get() != myRun) return@launch
             // Final sort and format on completion
             publishFormattedResults(verifiedList, listLock, mode)
             DiagnosticLog.event("CHECK finished | engine=${engineType.title} processed=${processedCounter.get()} alive=${aliveCounter.get()} dead=${deadCounter.get()}")
 
             isRunningFlag.set(false)
             isPausedFlag.set(false)
+            activeEngineType = null
             _stats.value = _stats.value.copy(
                 isRunning = false,
                 isPaused = false,
