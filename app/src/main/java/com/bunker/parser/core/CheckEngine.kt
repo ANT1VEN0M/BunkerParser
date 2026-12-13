@@ -183,8 +183,9 @@ class CheckEngine {
         val deadCounter = AtomicInteger(0)
 
         val startTime = System.currentTimeMillis()
-        // Mihomo native actions are serialized by one bridge mutex; extra workers only queue up.
-        val workerPoolSize = if (engineType == CheckerEngineType.MIHOMO) 1 else workers.coerceIn(1, 4)
+        // Both native bridges serialize their actual probe calls. Extra Xray workers
+        // only queue behind the process-wide native lock and inflate per-node elapsed time.
+        val workerPoolSize = 1
         DiagnosticLog.event("CHECK started | engine=${engineType.title} targets=$total workers=$workerPoolSize batchSize=$MIHOMO_BATCH_SIZE")
 
         _stats.value = CheckerStats(
