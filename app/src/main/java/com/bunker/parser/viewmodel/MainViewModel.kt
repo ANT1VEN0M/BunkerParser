@@ -363,7 +363,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (_selectedEngine.value == CheckerEngineType.XRAY &&
                 !CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)
             ) {
-                _uiEvents.emit("❌ Не удалось запустить Xray Core. Проверьте ресурсы приложения и повторите запуск.")
+                DiagnosticLog.event("XRAY startup aborted: initCoreEnv returned false")
+                _uiEvents.emit("❌ Не удалось запустить Xray Core. Откройте логи диагностики и отправьте отчёт.")
                 return@launch
             }
             checkEngine.start(
