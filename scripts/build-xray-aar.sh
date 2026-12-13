@@ -16,7 +16,7 @@ p = Path("libv2ray_utils.go")
 s = p.read_text()
 replacements = [
     ("context.WithTimeout(context.Background(), 12*time.Second)", "context.WithTimeout(context.Background(), 2*time.Second)"),
-    ("return measureInstDelay(context.Background(), inst, url)", "ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)\n\tdefer cancel()\n\treturn measureInstDelay(ctx, inst, url)"),
+    ("return measureInstDelay(context.Background(), inst, url)", "ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)\\n\\tdefer cancel()\\n\\treturn measureInstDelay(ctx, inst, url)"),
     ("TLSHandshakeTimeout: 6 * time.Second", "TLSHandshakeTimeout: 1200 * time.Millisecond"),
     ("Timeout:   12 * time.Second", "Timeout:   2 * time.Second"),
     ("const attempts = 2", "const attempts = 1"),
@@ -26,13 +26,13 @@ for old, new in replacements:
         raise SystemExit(f"Expected Xray timeout source not found: {old}")
     s = s.replace(old, new, 1)
 
-# Add a batch API so one proxy node starts Xray only once for all service URLs.
+# One core per node; probe all selected services concurrently under one shared deadline.
 if "func MeasureOutboundDelayMulti(" in s:
     raise SystemExit("MeasureOutboundDelayMulti already exists; refusing duplicate patch")
 s += r'''
 
 // MeasureOutboundDelayMulti reuses one Xray instance for all service URLs of a node.
-// URLs are newline-separated to keep the gomobile API limited to primitive types.
+// All service probes share one deadline, so failed endpoints do not add their timeouts.
 func MeasureOutboundDelayMulti(configContent string, urls string, requiredSuccesses int32) string {
     targets := strings.Split(urls, "\n")
     if len(targets) == 0 {
@@ -65,47 +65,77 @@ func MeasureOutboundDelayMulti(configContent string, urls string, requiredSucces
         return ""
     }
 
+    type probeResult struct {
+        index int
+        ping  int64
+    }
+
+    valid := make([]int, 0, len(targets))
+    for i, url := range targets {
+        if strings.TrimSpace(url) != "" {
+            valid = append(valid, i)
+        }
+    }
+    if len(valid) == 0 {
+        return ""
+    }
+
     required := int(requiredSuccesses)
     if required < 1 {
         required = 1
     }
-    if required > len(targets) {
-        required = len(targets)
+    if required > len(valid) {
+        required = len(valid)
+    }
+
+    // One 2.2s budget for the complete service set, not 2.2s per URL.
+    probeCtx, cancel := context.WithTimeout(context.Background(), 2200*time.Millisecond)
+    defer cancel()
+
+    resultCh := make(chan probeResult, len(valid))
+    for _, index := range valid {
+        index := index
+        url := strings.TrimSpace(targets[index])
+        go func() {
+            ping, probeErr := measureInstDelay(probeCtx, inst, url)
+            if probeErr != nil || ping <= 0 {
+                ping = 0
+            }
+            resultCh <- probeResult{index: index, ping: ping}
+        }()
     }
 
     results := make([]string, len(targets))
+    for i := range results {
+        results[i] = "0"
+    }
+
+    completed := 0
     successes := 0
-    for i, url := range targets {
-        url = strings.TrimSpace(url)
-        if url == "" {
-            results[i] = "0"
-            continue
-        }
-
-        ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-        ping, probeErr := measureInstDelay(ctx, inst, url)
-        cancel()
-
-        if probeErr == nil && ping > 0 {
-            results[i] = strconv.FormatInt(ping, 10)
-            successes++
-        } else {
-            results[i] = "0"
-        }
-        if successes >= required {
-            break
+    for completed < len(valid) && successes < required {
+        select {
+        case result := <-resultCh:
+            completed++
+            if result.ping > 0 {
+                results[result.index] = strconv.FormatInt(result.ping, 10)
+                successes++
+            }
+        case <-probeCtx.Done():
+            completed = len(valid)
         }
     }
+
     return strings.Join(results, ",")
 }
 '''
 p.write_text(s)
 PY
 
-grep -nE 'WithTimeout|TLSHandshakeTimeout|Timeout:|attempts =|MeasureOutboundDelayMulti' libv2ray_utils.go
+grep -nE 'WithTimeout|TLSHandshakeTimeout|Timeout:|attempts =|MeasureOutboundDelayMulti|resultCh' libv2ray_utils.go
 grep -q 'MeasureOutboundDelayMulti' libv2ray_utils.go
-! grep -q '4\*time.Second' libv2ray_utils.go
-! grep -q '4 \* time.Second' libv2ray_utils.go
+grep -q '2200\*time.Millisecond' libv2ray_utils.go
+grep -q 'go func()' libv2ray_utils.go
+! grep -q 'context.WithTimeout(context.Background(), 2\*time.Second)' libv2ray_utils.go
 gofmt -w libv2ray_utils.go
 
 go install golang.org/x/mobile/cmd/gomobile@latest
