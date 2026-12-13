@@ -33,7 +33,7 @@ jobs:
         with:
           cmdline-tools-version: "14742923"
           packages: "platforms;android-37.0 build-tools;37.0.0 platform-tools"
-      - name: Set up Go for bounded-timeout Xray core
+      - name: Set up Go for parallel bounded-deadline Xray checks
         uses: actions/setup-go@v6
         with:
           go-version: "1.27"
@@ -42,7 +42,7 @@ jobs:
         run: |
           echo "y" | sdkmanager --channel=0 --install "ndk;29.0.14206865"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
-      - name: Build Xray AAR with bounded probe timeout
+      - name: Build Xray AAR with parallel bounded-deadline probes
         run: |
           chmod +x scripts/build-xray-aar.sh
           scripts/build-xray-aar.sh
@@ -92,6 +92,6 @@ jobs:
       - name: Upload ABI APK previews
         uses: actions/upload-artifact@v4
         with:
-          name: BunkerParser-v1.3.10-installable-preview
+          name: BunkerParser-v1.3.11-installable-preview
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
