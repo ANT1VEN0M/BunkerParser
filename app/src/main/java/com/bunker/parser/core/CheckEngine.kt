@@ -6,6 +6,7 @@ import com.bunker.parser.model.CheckItem
 import com.bunker.parser.model.CheckResult
 import com.bunker.parser.model.CheckerStats
 import com.bunker.parser.model.ParseMode
+import com.bunker.parser.model.CheckerEngineType
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
@@ -69,6 +70,22 @@ class CheckEngine {
         _stats.value = _stats.value.copy(isRunning = false, isPaused = false)
     }
 
+    private fun serviceChecks(mode: ParseMode): List<Pair<String, String>> = if (mode == ParseMode.BS) {
+        listOf(
+            "YA" to "https://ya.ru/",
+            "VK" to "https://vk.com/robots.txt",
+            "TG" to "https://telegram.org/",
+            "204" to "https://www.gstatic.com/generate_204"
+        )
+    } else {
+        listOf(
+            "YT" to "https://www.youtube.com/generate_204",
+            "TG" to "https://telegram.org/",
+            "GPT" to "https://chatgpt.com/robots.txt",
+            "GEM" to "https://gemini.google.com/robots.txt"
+        )
+    }
+
     private fun stablePing(values: List<Long>): Long {
         val sorted = values.filter { it > 0L }.sorted()
         if (sorted.isEmpty()) return 0L
@@ -113,7 +130,8 @@ class CheckEngine {
         minServices: Int = 1,
         workers: Int = 32,
         timeoutSec: Float = 2.5f,
-        onlyFactoryPorts: Boolean = false
+        onlyFactoryPorts: Boolean = false,
+        engineType: CheckerEngineType = CheckerEngineType.XRAY
     ) = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext
         val previousJob = engineJob
@@ -162,7 +180,7 @@ class CheckEngine {
             ratePerSec = 0f,
             isRunning = true,
             isPaused = false,
-            currentBatch = "Старт Xray + Mihomo Core ($workerPoolSize безопасных потока, режим ${mode.title})..."
+            currentBatch = "Старт ${engineType.title} ($workerPoolSize потока, режим ${mode.title})..."
         )
 
         // Keep the native Mihomo config bounded. A single config containing tens of
@@ -172,10 +190,16 @@ class CheckEngine {
             var lastUiUpdateMs = System.currentTimeMillis()
 
             for (batchItems in targetItems.chunked(MIHOMO_BATCH_SIZE)) {
-                // One Mihomo profile per bounded batch; Xray remains the primary checker.
-                var mihomoReady = false
-                var mihomoInitAttempted = false
-                val mihomoInitMutex = Mutex()
+                // Each batch uses exactly one selected engine. No cross-engine fallback.
+                val mihomoReady = if (engineType == CheckerEngineType.MIHOMO) {
+                    val ready = MihomoCoreManager.prepare(context, batchItems)
+                    if (!ready) {
+                        _stats.value = _stats.value.copy(
+                            currentBatch = "Mihomo не запустился: ${MihomoCoreManager.failureReason()}"
+                        )
+                    }
+                    ready
+                } else false
                 val channel = Channel<CheckItem>(capacity = Channel.BUFFERED)
 
                 // Producer: sends this batch into the channel sequentially
@@ -200,130 +224,102 @@ class CheckEngine {
                         }
                         if (!isRunningFlag.get()) break
 
-                        val configJson = XrayConfigBuilder.buildConfig(item.rawUri)
                         var isAlive = false
                         var finalPing = 0L
                         val services = mutableListOf<String>()
                         val pings = mutableListOf<Long>()
-                        val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1200, 3500)
 
-                        if (configJson != null) {
-                            // TCP is only a fast pre-filter. UDP-based Hy2 must still reach the core test.
-                            val preTcp = probeTcpPing(item.host, item.port, tcpTimeout)
-                            val isDomain = item.host.contains(".") && !item.host.all { it.isDigit() || it == '.' }
-                            val isHy2 = item.scheme in listOf("hysteria2", "hy2")
-
-                            if (preTcp > 0 || isDomain || isHy2) {
-                                // TCP is only a reachability pre-filter, not a proxy latency sample.
-
-                                if (mode == ParseMode.BS) {
-                                    // БС: четыре целевых проверки — YA, VK, TG и внешний HTTP 204.
-                                    coroutineScope {
-                                        val yaDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://ya.ru/")
+                        if (engineType == CheckerEngineType.XRAY) {
+                            val configJson = XrayConfigBuilder.buildConfig(item.rawUri)
+                            var isAlive = false
+                            var finalPing = 0L
+                            val services = mutableListOf<String>()
+                            val pings = mutableListOf<Long>()
+                            val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1200, 3500)
+    
+                            if (configJson != null) {
+                                // TCP is only a fast pre-filter. UDP-based Hy2 must still reach the core test.
+                                val preTcp = probeTcpPing(item.host, item.port, tcpTimeout)
+                                val isDomain = item.host.contains(".") && !item.host.all { it.isDigit() || it == '.' }
+                                val isHy2 = item.scheme in listOf("hysteria2", "hy2")
+    
+                                if (preTcp > 0 || isDomain || isHy2) {
+                                    // TCP is only a reachability pre-filter, not a proxy latency sample.
+    
+                                    if (mode == ParseMode.BS) {
+                                        // БС: четыре целевых проверки — YA, VK, TG и внешний HTTP 204.
+                                        coroutineScope {
+                                            val yaDef = async(Dispatchers.IO) {
+                                                CoreNativeManager.measureOutboundDelay(configJson, "https://ya.ru/")
+                                            }
+                                            val vkDef = async(Dispatchers.IO) {
+                                                CoreNativeManager.measureOutboundDelay(configJson, "https://vk.com/robots.txt")
+                                            }
+                                            val tgDef = async(Dispatchers.IO) {
+                                                CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
+                                            }
+                                            val intlDef = async(Dispatchers.IO) {
+                                                CoreNativeManager.measureOutboundDelay(configJson, "https://www.gstatic.com/generate_204")
+                                            }
+    
+                                            val checks = listOf(
+                                                "YA" to yaDef.await(),
+                                                "VK" to vkDef.await(),
+                                                "TG" to tgDef.await(),
+                                                "204" to intlDef.await()
+                                            )
+                                            for ((tag, ping) in checks) {
+                                                if (ping > 0) {
+                                                    services.add(tag)
+                                                    pings.add(ping)
+                                                }
+                                            }
                                         }
-                                        val vkDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://vk.com/robots.txt")
-                                        }
-                                        val tgDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
-                                        }
-                                        val intlDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://www.gstatic.com/generate_204")
-                                        }
-
-                                        val checks = listOf(
-                                            "YA" to yaDef.await(),
-                                            "VK" to vkDef.await(),
-                                            "TG" to tgDef.await(),
-                                            "204" to intlDef.await()
-                                        )
-                                        for ((tag, ping) in checks) {
-                                            if (ping > 0) {
-                                                services.add(tag)
-                                                pings.add(ping)
+                                    } else {
+                                        // MIX / ЧС: проверяем только четыре целевых сервиса.
+                                        // Лишний baseline HTTP 204 удалён: он не влияет на результат,
+                                        // но раньше добавлял пятый последовательный вызов Xray.
+                                        coroutineScope {
+                                            val ytDef = async(Dispatchers.IO) {
+                                                CoreNativeManager.measureOutboundDelay(configJson, "https://www.youtube.com/generate_204")
+                                            }
+                                            val tgDef = async(Dispatchers.IO) {
+                                                CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
+                                            }
+                                            val gptDef = async(Dispatchers.IO) {
+                                                CoreNativeManager.measureOutboundDelay(configJson, "https://chatgpt.com/robots.txt")
+                                            }
+                                            val gemDef = async(Dispatchers.IO) {
+                                                CoreNativeManager.measureOutboundDelay(configJson, "https://gemini.google.com/robots.txt")
+                                            }
+    
+                                            val checks = listOf(
+                                                "YT" to ytDef.await(),
+                                                "TG" to tgDef.await(),
+                                                "GPT" to gptDef.await(),
+                                                "GEM" to gemDef.await()
+                                            )
+                                            for ((tag, ping) in checks) {
+                                                if (ping > 0) {
+                                                    services.add(tag)
+                                                    pings.add(ping)
+                                                }
                                             }
                                         }
                                     }
-                                } else {
-                                    // MIX / ЧС: проверяем только четыре целевых сервиса.
-                                    // Лишний baseline HTTP 204 удалён: он не влияет на результат,
-                                    // но раньше добавлял пятый последовательный вызов Xray.
-                                    coroutineScope {
-                                        val ytDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://www.youtube.com/generate_204")
-                                        }
-                                        val tgDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
-                                        }
-                                        val gptDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://chatgpt.com/robots.txt")
-                                        }
-                                        val gemDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://gemini.google.com/robots.txt")
-                                        }
-
-                                        val checks = listOf(
-                                            "YT" to ytDef.await(),
-                                            "TG" to tgDef.await(),
-                                            "GPT" to gptDef.await(),
-                                            "GEM" to gemDef.await()
-                                        )
-                                        for ((tag, ping) in checks) {
-                                            if (ping > 0) {
-                                                services.add(tag)
-                                                pings.add(ping)
-                                            }
-                                        }
-                                    }
+    
+                                    isAlive = services.isNotEmpty()
+                                    finalPing = stablePing(pings)
                                 }
-
-                                isAlive = services.isNotEmpty()
-                                finalPing = stablePing(pings)
                             }
-                        }
-                        
-                        // If Xray cannot establish a working route, retry the same node with native Mihomo.
-                        if (services.size < minServices) {
-                            val canUseMihomo = mihomoInitMutex.withLock {
-                                if (!mihomoInitAttempted) {
-                                    mihomoReady = MihomoCoreManager.prepare(context, batchItems)
-                                    mihomoInitAttempted = true
-                                    if (!mihomoReady) {
-                                        _stats.value = _stats.value.copy(
-                                            currentBatch = "Mihomo не запустился: ${MihomoCoreManager.failureReason()}; продолжаю Xray"
-                                        )
-                                    }
-                                }
-                                mihomoReady
-                            }
-                            if (canUseMihomo) {
-                            val mihomoUrls = if (mode == ParseMode.BS) {
-                                listOf(
-                                    "YA" to "https://ya.ru/",
-                                    "VK" to "https://vk.com/robots.txt",
-                                    "TG" to "https://telegram.org/",
-                                    "204" to "https://www.gstatic.com/generate_204"
-                                )
-                            } else {
-                                listOf(
-                                    "YT" to "https://www.youtube.com/generate_204",
-                                    "TG" to "https://telegram.org/",
-                                    "GPT" to "https://chatgpt.com/robots.txt",
-                                    "GEM" to "https://gemini.google.com/robots.txt"
-                                )
-                            }
-                            val remainingMihomoUrls = mihomoUrls.filterNot { (tag, _) -> tag in services }
-                            val mihomoPassed = MihomoCoreManager.test(item, remainingMihomoUrls)
-                            for ((tag, ping) in mihomoPassed) {
-                                if (tag !in services) {
-                                    services.add(tag)
-                                    pings.add(ping)
-                                }
+                        } else if (mihomoReady) {
+                            val passed = MihomoCoreManager.test(item, serviceChecks(mode))
+                            for ((tag, ping) in passed) {
+                                services.add(tag)
+                                pings.add(ping)
                             }
                             isAlive = services.isNotEmpty()
                             finalPing = stablePing(pings)
-                            }
                         }
 
                         // УСЛОВИЕ ПРОХОЖДЕНИЯ:
@@ -367,11 +363,7 @@ class CheckEngine {
                             ratePerSec = rate,
                             isRunning = isRunningFlag.get(),
                             isPaused = isPausedFlag.get(),
-                            currentBatch = if (mihomoInitAttempted && !mihomoReady) {
-                                "${item.scheme.uppercase()} ${item.host}:${item.port} | Mihomo: ${MihomoCoreManager.failureReason()}"
-                            } else {
-                                "${item.scheme.uppercase()} ${item.host}:${item.port}"
-                            }
+                            currentBatch = "${engineType.title}: ${item.scheme.uppercase()} ${item.host}:${item.port}"
                         )
 
                         // Throttled results list emission:
