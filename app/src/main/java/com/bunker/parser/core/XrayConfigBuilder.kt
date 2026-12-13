@@ -309,7 +309,6 @@ object XrayConfigBuilder {
                 addProperty("security", "tls")
                 val tls = JsonObject().apply {
                     addProperty("serverName", sni)
-                    addProperty("allowInsecure", true)
                 }
                 add("tlsSettings", tls)
             }
@@ -439,7 +438,6 @@ object XrayConfigBuilder {
                 stream.addProperty("security", "tls")
                 val tls = JsonObject().apply {
                     addProperty("serverName", sni)
-                    addProperty("allowInsecure", true)
                     val fp = q["fp"] ?: "chrome"
                     if (fp.isNotEmpty()) addProperty("fingerprint", fp)
                     val alpnStr = q["alpn"].orEmpty()
