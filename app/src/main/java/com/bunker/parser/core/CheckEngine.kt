@@ -140,7 +140,7 @@ class CheckEngine {
         engineType: CheckerEngineType = CheckerEngineType.XRAY
     ) = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext
-        DiagnosticLog.event("CHECK requested | engine=${engineType.title} mode=${mode.title} nodes=${items.size} minServices=$minServices workers=$workers timeout=${timeoutSec}s")
+        DiagnosticLog.event("CHECK requested | engine=${engineType.title} mode=${mode.title} nodes=${items.size} minServices=$minServices requestedWorkers=$workers timeout=${timeoutSec}s")
         val previousJob = engineJob
         val previousEngine = activeEngineType
         stop()
