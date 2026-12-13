@@ -21,7 +21,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 
-private const val MIHOMO_BATCH_SIZE = 512
+private const val MIHOMO_BATCH_SIZE = 256
 
 class CheckEngine {
     private val _stats = MutableStateFlow(CheckerStats())
@@ -57,9 +57,23 @@ class CheckEngine {
     fun stop() {
         isRunningFlag.set(false)
         isPausedFlag.set(false)
-        engineJob?.cancel()
-        MihomoCoreManager.stop()
+        val stoppingJob = engineJob
+        stoppingJob?.cancel()
+        // Do not call the native bridge while workers may still be inside it.
+        // Cleanup runs only after the cancelled engine and all its children finish.
+        stoppingJob?.invokeOnCompletion {
+            CoroutineScope(Dispatchers.IO).launch {
+                MihomoCoreManager.stopAndWait()
+            }
+        }
         _stats.value = _stats.value.copy(isRunning = false, isPaused = false)
+    }
+
+    private fun stablePing(values: List<Long>): Long {
+        val sorted = values.filter { it > 0L }.sorted()
+        if (sorted.isEmpty()) return 0L
+        // Median is less sensitive to one slow service endpoint than an arithmetic mean.
+        return sorted[sorted.size / 2]
     }
 
     private fun resolveHostSafely(host: String): InetAddress? {
@@ -102,7 +116,11 @@ class CheckEngine {
         onlyFactoryPorts: Boolean = false
     ) = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext
+        val previousJob = engineJob
         stop()
+        previousJob?.join()
+        // Wait for the previous native listener to release its port before a new mode starts.
+        MihomoCoreManager.stopAndWait()
 
         val allowedPorts = setOf(443, 53)
         val targetItems = if (onlyFactoryPorts) {
@@ -196,7 +214,7 @@ class CheckEngine {
                             val isHy2 = item.scheme in listOf("hysteria2", "hy2")
 
                             if (preTcp > 0 || isDomain || isHy2) {
-                                if (preTcp > 0) pings.add(preTcp)
+                                // TCP is only a reachability pre-filter, not a proxy latency sample.
 
                                 if (mode == ParseMode.BS) {
                                     // БС: четыре целевых проверки — YA, VK, TG и внешний HTTP 204.
@@ -261,9 +279,7 @@ class CheckEngine {
                                 }
 
                                 isAlive = services.isNotEmpty()
-                                if (pings.isNotEmpty()) {
-                                    finalPing = pings.average().toLong()
-                                }
+                                finalPing = stablePing(pings)
                             }
                         }
                         
@@ -306,7 +322,7 @@ class CheckEngine {
                                 }
                             }
                             isAlive = services.isNotEmpty()
-                            if (pings.isNotEmpty()) finalPing = pings.average().toLong()
+                            finalPing = stablePing(pings)
                             }
                         }
 
