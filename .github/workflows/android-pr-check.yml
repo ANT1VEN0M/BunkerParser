@@ -35,7 +35,7 @@ jobs:
           curl -fsSL -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar
       - name: Download Mihomo Android Core
         run: |
-          VERSION="0.3.16"
+          VERSION="0.3.18"
           BASE="https://github.com/oviron/libmihomo-android/releases/download/v${VERSION}"
           curl -fsSL "${BASE}/libmihomo-android-v${VERSION}.aar" -o app/libs/libmihomo-android-v${VERSION}.aar
           curl -fsSL "${BASE}/libmihomo-android-v${VERSION}.aar.sha256" -o app/libs/libmihomo-android-v${VERSION}.aar.sha256
