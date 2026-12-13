@@ -21,6 +21,7 @@ import kotlin.coroutines.resume
 /** One embedded Mihomo instance checks the complete batch through native proxy adapters. */
 object MihomoCoreManager {
     @Volatile private var ready = false
+    @Volatile private var listenerMayBeRunning = false
     @Volatile private var lastFailure = ""
     private val names = HashMap<Int, String>()
     private val nativeActionMutex = Mutex()
@@ -94,6 +95,7 @@ object MihomoCoreManager {
             stage = "запуск и применение конфига"
             val init = JSONObject().put("home-dir", home.absolutePath)
                 .put("version", android.os.Build.VERSION.SDK_INT).toString()
+            listenerMayBeRunning = true
             val error = withTimeout(60_000) {
                 suspendCancellableCoroutine<String?> { c ->
                     Clash.quickSetup(init, "{}") { result ->
@@ -145,13 +147,16 @@ object MihomoCoreManager {
     }
 
     suspend fun stopAndWait() = nativeActionMutex.withLock {
-        if (Clash.isLoaded()) {
+        if (listenerMayBeRunning && Clash.isLoaded()) {
             try {
                 withTimeout(3_000) {
                     suspendCancellableCoroutine<Unit> { c ->
                         val action = JSONObject().put("id", "bk-stop-" + System.nanoTime())
                             .put("method", "stopListener").put("data", "").toString()
-                        Clash.invokeAction(action) { if (c.isActive) c.resume(Unit) }
+                        Clash.invokeAction(action) {
+                            listenerMayBeRunning = false
+                            if (c.isActive) c.resume(Unit)
+                        }
                     }
                 }
             } catch (_: TimeoutCancellationException) {
