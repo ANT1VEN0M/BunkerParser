@@ -44,6 +44,11 @@ android {
     }
 
     buildTypes {
+        // Keep the CI preview installable alongside the production app.
+        debug {
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+        }
         release {
             isMinifyEnabled = false
             if (releaseSigningReady) {
