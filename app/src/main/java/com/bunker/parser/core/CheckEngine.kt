@@ -350,7 +350,11 @@ class CheckEngine {
                             ratePerSec = rate,
                             isRunning = isRunningFlag.get(),
                             isPaused = isPausedFlag.get(),
-                            currentBatch = if (mihomoInitAttempted && !mihomoReady) {\n                                "${item.scheme.uppercase()} ${item.host}:${item.port} | Mihomo: ${MihomoCoreManager.failureReason()}"\n                            } else {\n                                "${item.scheme.uppercase()} ${item.host}:${item.port}"\n                            }
+                            currentBatch = if (mihomoInitAttempted && !mihomoReady) {
+                                "${item.scheme.uppercase()} ${item.host}:${item.port} | Mihomo: ${MihomoCoreManager.failureReason()}"
+                            } else {
+                                "${item.scheme.uppercase()} ${item.host}:${item.port}"
+                            }
                         )
 
                         // Throttled results list emission:
@@ -450,7 +454,8 @@ class CheckEngine {
 
     fun exportSubscription(results: List<CheckResult>, mode: ParseMode): String {
         val sb = StringBuilder()
-        mode.formatSubscriptionHeader().forEach { sb.append(it).append("\n") }
+        mode.formatSubscriptionHeader().forEach { sb.append(it).append("
+") }
         val totalAlive = results.size
         results.forEachIndexed { idx, cr ->
             val uriToExport = if (cr.finalUri.isNotBlank()) {
@@ -479,7 +484,8 @@ class CheckEngine {
                 }
                 UriParser.rename(cr.item, remark)
             }
-            sb.append(uriToExport).append("\n")
+            sb.append(uriToExport).append("
+")
         }
         return sb.toString()
     }
