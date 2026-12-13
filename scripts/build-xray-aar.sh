@@ -100,13 +100,10 @@ func MeasureOutboundDelayMulti(configContent string, urls string, requiredSucces
 }
 '''
 p.write_text(s)
-
-p.write_text(s)
 PY
 
 grep -nE 'WithTimeout|TLSHandshakeTimeout|Timeout:|attempts =|MeasureOutboundDelayMulti' libv2ray_utils.go
-! grep -q '4\*time.Second' libv2ray_utils.go
-! grep -q '4 \* time.Second' libv2ray_utils.go
+grep -q 'MeasureOutboundDelayMulti' libv2ray_utils.go
 ! grep -q '4\*time.Second' libv2ray_utils.go
 ! grep -q '4 \* time.Second' libv2ray_utils.go
 
