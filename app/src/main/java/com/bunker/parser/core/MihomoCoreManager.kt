@@ -6,6 +6,7 @@ import android.util.Log
 import com.bunker.parser.model.CheckItem
 import io.github.oviron.libmihomo.Clash
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -107,6 +108,8 @@ object MihomoCoreManager {
             true
         } catch (e: TimeoutCancellationException) {
             fail("тайм-аут")
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             fail(e.javaClass.simpleName + ": " + (e.message ?: "без описания"))
         }
@@ -149,8 +152,12 @@ object MihomoCoreManager {
                         Clash.invokeAction(action) { if (c.isActive) c.resume(Unit) }
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (_: TimeoutCancellationException) {
                 Log.w("BunkerParser/Mihomo", "stopListener did not confirm shutdown")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                Log.w("BunkerParser/Mihomo", "stopListener action failed")
             }
         }
         ready = false
