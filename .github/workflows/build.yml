@@ -115,7 +115,7 @@ jobs:
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('v{0}', steps.version.outputs.version) }}
-        name: "Bunker Parser v${{ steps.version.outputs.version }} — Reliability Update"
+        name: "Bunker Parser v${{ steps.version.outputs.version }} — Lightweight & Diagnostics"
         draft: false
         prerelease: false
         make_latest: true
@@ -128,6 +128,8 @@ jobs:
           - Импорт популярных форматов прокси, включая VLESS, VMess, Trojan, Shadowsocks и поддерживаемые Hysteria2.
           - Оценка качества узлов по числу доступных сервисов и измеренному пингу.
           - Экспорт результатов и сохранение предыдущих данных при неудачной загрузке источника.
+          - Раздельные APK под ABI устройства, уменьшенный размер загрузки за счёт ABI splits и R8.
+          - Копируемые логи диагностики запуска Xray/Mihomo и проверки серверов.
 
           ### Важно
           - Оценка отражает только текущий запуск проверки и не гарантирует постоянную доступность узла.
