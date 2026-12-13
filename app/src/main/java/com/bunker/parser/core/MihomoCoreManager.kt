@@ -3,6 +3,7 @@ package com.bunker.parser.core
 import android.content.Context
 import android.util.Base64
 import android.util.Log
+import com.bunker.parser.core.DiagnosticLog
 import com.bunker.parser.model.CheckItem
 import io.github.oviron.libmihomo.Clash
 import kotlinx.coroutines.Dispatchers
@@ -33,25 +34,31 @@ object MihomoCoreManager {
         ready = false
         lastFailure = ""
         names.clear()
+        DiagnosticLog.event("MIHOMO prepare | inputNodes=${items.size} nativeDir=${context.applicationInfo.nativeLibraryDir}")
         var stage = "загрузка native-библиотеки"
 
         fun fail(reason: String): Boolean {
             ready = false
             lastFailure = (stage + ": " + reason).take(200)
+            DiagnosticLog.event("MIHOMO FAILED | $lastFailure")
             Log.e("BunkerParser/Mihomo", lastFailure)
             return false
         }
 
         try {
             Clash.load(context.applicationInfo.nativeLibraryDir)
-            check(Clash.isLoaded()) { "Clash.load не загрузил библиотеку" }
-            check(Clash.bridgeABI() == Clash.EXPECTED_BRIDGE_ABI) { "несовместимый bridge ABI" }
+            val loaded = Clash.isLoaded()
+            val bridgeAbi = Clash.bridgeABI()
+            DiagnosticLog.event("MIHOMO native loaded=$loaded bridgeABI=$bridgeAbi expectedABI=${Clash.EXPECTED_BRIDGE_ABI}")
+            check(loaded) { "Clash.load не загрузил библиотеку" }
+            check(bridgeAbi == Clash.EXPECTED_BRIDGE_ABI) { "несовместимый bridge ABI: $bridgeAbi" }
 
             stage = "подготовка прокси"
             val proxies = items.mapNotNull { item ->
                 val name = "BK_" + item.seq
                 buildProxy(item, name)?.also { names[item.seq] = name }
             }
+            DiagnosticLog.event("MIHOMO proxy conversion | accepted=${proxies.size} input=${items.size}")
             if (proxies.isEmpty()) return@withContext fail("нет поддерживаемых конфигураций в партии")
 
             stage = "запись конфига"
@@ -86,6 +93,7 @@ object MihomoCoreManager {
                 }
             }
             val validation = JSONObject(validationRaw.orEmpty())
+            DiagnosticLog.event("MIHOMO YAML validation | code=${validation.optInt("code", -1)} response=${validation.optString("data").take(300)}")
             if (validation.optInt("code", -1) != 0) {
                 return@withContext fail(validation.optString("data").ifBlank { "не удалось проверить YAML" })
             }
@@ -96,6 +104,8 @@ object MihomoCoreManager {
             val init = JSONObject().put("home-dir", home.absolutePath)
                 .put("version", android.os.Build.VERSION.SDK_INT).toString()
             listenerMayBeRunning = true
+            val setupStarted = System.currentTimeMillis()
+            DiagnosticLog.event("MIHOMO quickSetup begin | home=${home.absolutePath}")
             val error = withTimeout(60_000) {
                 suspendCancellableCoroutine<String?> { c ->
                     Clash.quickSetup(init, "{}") { result ->
@@ -103,11 +113,13 @@ object MihomoCoreManager {
                     }
                 }
             }
+            DiagnosticLog.event("MIHOMO quickSetup end | elapsed=${System.currentTimeMillis() - setupStarted}ms error=${error.orEmpty().take(300)}")
             if (error == null) return@withContext fail("quickSetup вернул пустой ответ")
             if (error.isNotBlank()) return@withContext fail(error)
 
             ready = true
             lastFailure = ""
+            DiagnosticLog.event("MIHOMO ready | proxies=${proxies.size}")
             true
         } catch (e: TimeoutCancellationException) {
             fail("тайм-аут")
@@ -122,6 +134,7 @@ object MihomoCoreManager {
     suspend fun test(item: CheckItem, checks: List<Pair<String, String>>, requiredSuccesses: Int = checks.size): Map<String, Long> = nativeActionMutex.withLock {
         if (!ready) return@withLock emptyMap()
         val proxy = names[item.seq] ?: return@withLock emptyMap()
+        val testStarted = System.currentTimeMillis()
         val passed = linkedMapOf<String, Long>()
         for ((tag, url) in checks) {
             val delay = try { withTimeout(8_000) {
@@ -143,6 +156,10 @@ object MihomoCoreManager {
             } } catch (_: Throwable) { -1L }
             if (delay > 0) passed[tag] = delay
             if (passed.size >= requiredSuccesses.coerceAtLeast(1)) break
+        }
+        val elapsed = System.currentTimeMillis() - testStarted
+        if (elapsed >= 5000L || passed.isEmpty()) {
+            DiagnosticLog.event("MIHOMO test | ${item.scheme} ${item.host}:${item.port} | services=${passed.keys.joinToString(",").ifBlank { "-" }} | elapsed=${elapsed}ms")
         }
         passed
     }
@@ -170,6 +187,7 @@ object MihomoCoreManager {
         }
         ready = false
         names.clear()
+        DiagnosticLog.event("MIHOMO listener stopped/reset")
     }
 
     private fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ") + "\""
