@@ -275,7 +275,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .build()
 
                 var body = ""
-                // Try primary jsDelivr CDN, then GitHub Pages mirror
+                // Try the canonical GitHub Raw URL first, then the jsDelivr CDN mirror
                 for (targetUrl in listOf(feed.url, feed.mirrorUrl)) {
                     try {
                         val request = okhttp3.Request.Builder()
