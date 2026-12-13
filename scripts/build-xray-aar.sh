@@ -25,10 +25,88 @@ for old, new in replacements:
     if old not in s:
         raise SystemExit(f"Expected Xray timeout source not found: {old}")
     s = s.replace(old, new, 1)
+
+# Add a batch API so one proxy node starts Xray only once for all service URLs.
+if "func MeasureOutboundDelayMulti(" in s:
+    raise SystemExit("MeasureOutboundDelayMulti already exists; refusing duplicate patch")
+s += r'''
+
+// MeasureOutboundDelayMulti reuses one Xray instance for all service URLs of a node.
+// URLs are newline-separated to keep the gomobile API limited to primitive types.
+func MeasureOutboundDelayMulti(configContent string, urls string, requiredSuccesses int32) string {
+    targets := strings.Split(urls, "\n")
+    if len(targets) == 0 {
+        return ""
+    }
+
+    config, err := coreserial.LoadJSONConfig(strings.NewReader(configContent))
+    if err != nil {
+        return ""
+    }
+
+    config.Inbound = nil
+    var essentialApp []*serial.TypedMessage
+    for _, app := range config.App {
+        if app.Type == "xray.app.proxyman.OutboundConfig" ||
+            app.Type == "xray.app.dispatcher.Config" ||
+            app.Type == "xray.app.log.Config" {
+            essentialApp = append(essentialApp, app)
+        }
+    }
+    config.App = essentialApp
+
+    inst, err := core.New(config)
+    if err != nil {
+        return ""
+    }
+    defer inst.Close()
+
+    if err := inst.Start(); err != nil {
+        return ""
+    }
+
+    required := int(requiredSuccesses)
+    if required < 1 {
+        required = 1
+    }
+    if required > len(targets) {
+        required = len(targets)
+    }
+
+    results := make([]string, len(targets))
+    successes := 0
+    for i, url := range targets {
+        url = strings.TrimSpace(url)
+        if url == "" {
+            results[i] = "0"
+            continue
+        }
+
+        ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+        ping, probeErr := measureInstDelay(ctx, inst, url)
+        cancel()
+
+        if probeErr == nil && ping > 0 {
+            results[i] = strconv.FormatInt(ping, 10)
+            successes++
+        } else {
+            results[i] = "0"
+        }
+        if successes >= required {
+            break
+        }
+    }
+    return strings.Join(results, ",")
+}
+'''
+p.write_text(s)
+
 p.write_text(s)
 PY
 
-grep -nE 'WithTimeout|TLSHandshakeTimeout|Timeout:|attempts =' libv2ray_utils.go
+grep -nE 'WithTimeout|TLSHandshakeTimeout|Timeout:|attempts =|MeasureOutboundDelayMulti' libv2ray_utils.go
+! grep -q '4\*time.Second' libv2ray_utils.go
+! grep -q '4 \* time.Second' libv2ray_utils.go
 ! grep -q '4\*time.Second' libv2ray_utils.go
 ! grep -q '4 \* time.Second' libv2ray_utils.go
 
