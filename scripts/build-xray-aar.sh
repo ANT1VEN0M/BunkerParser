@@ -33,6 +33,7 @@ grep -nE 'WithTimeout|TLSHandshakeTimeout|Timeout:|attempts =' libv2ray_utils.go
 go install golang.org/x/mobile/cmd/gomobile@latest
 export PATH="$(go env GOPATH)/bin:$PATH"
 gomobile init
+mkdir -p assets data
 bash gen_assets.sh download
 cp -v data/*.dat assets/
 go mod tidy
