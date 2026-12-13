@@ -36,10 +36,12 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val checkEngine = CheckEngine()
+    private val startRequestActive = AtomicBoolean(false)
 
     private val _selectedMode = MutableStateFlow(ParseMode.MIX)
     val selectedMode: StateFlow<ParseMode> = _selectedMode.asStateFlow()
@@ -350,8 +352,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startChecking() {
+        if (!startRequestActive.compareAndSet(false, true)) {
+            DiagnosticLog.event("CHECK start ignored | another start request is already active")
+            return
+        }
         val items = _parsedItems.value
         if (items.isEmpty()) {
+            startRequestActive.set(false)
             viewModelScope.launch {
                 _uiEvents.emit("Сначала загрузите или вставьте конфиги!")
             }
@@ -359,24 +366,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch(Dispatchers.IO) {
-            val context = getApplication<Application>()
-            if (_selectedEngine.value == CheckerEngineType.XRAY &&
-                !CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)
-            ) {
-                DiagnosticLog.event("XRAY startup aborted: initCoreEnv returned false")
-                _uiEvents.emit("❌ Не удалось запустить Xray Core. Откройте логи диагностики и отправьте отчёт.")
-                return@launch
+            try {
+                val context = getApplication<Application>()
+                if (_selectedEngine.value == CheckerEngineType.XRAY &&
+                    !CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)
+                ) {
+                    DiagnosticLog.event("XRAY startup aborted: initCoreEnv returned false")
+                    _uiEvents.emit("❌ Не удалось запустить Xray Core. Откройте логи диагностики и отправьте отчёт.")
+                    return@launch
+                }
+                checkEngine.start(
+                    context = context,
+                    items = items,
+                    mode = _selectedMode.value,
+                    minServices = _minServices.value,
+                    workers = _workers.value,
+                    timeoutSec = _timeoutSeconds.value,
+                    onlyFactoryPorts = _onlyFactoryPorts.value,
+                    engineType = _selectedEngine.value
+                )
+            } finally {
+                startRequestActive.set(false)
             }
-            checkEngine.start(
-                context = context,
-                items = items,
-                mode = _selectedMode.value,
-                minServices = _minServices.value,
-                workers = _workers.value,
-                timeoutSec = _timeoutSeconds.value,
-                onlyFactoryPorts = _onlyFactoryPorts.value,
-                engineType = _selectedEngine.value
-            )
         }
     }
 
