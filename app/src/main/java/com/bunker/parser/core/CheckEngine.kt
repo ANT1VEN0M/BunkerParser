@@ -454,8 +454,7 @@ class CheckEngine {
 
     fun exportSubscription(results: List<CheckResult>, mode: ParseMode): String {
         val sb = StringBuilder()
-        mode.formatSubscriptionHeader().forEach { sb.append(it).append("
-") }
+        mode.formatSubscriptionHeader().forEach { sb.append(it).append("\n") }
         val totalAlive = results.size
         results.forEachIndexed { idx, cr ->
             val uriToExport = if (cr.finalUri.isNotBlank()) {
@@ -484,8 +483,7 @@ class CheckEngine {
                 }
                 UriParser.rename(cr.item, remark)
             }
-            sb.append(uriToExport).append("
-")
+            sb.append(uriToExport).append("\n")
         }
         return sb.toString()
     }
