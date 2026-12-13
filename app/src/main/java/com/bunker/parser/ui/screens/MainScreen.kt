@@ -700,7 +700,7 @@ fun MainScreen(
 
                         // Native probe calls are serialized by the embedded cores.
                         Text(
-                            "Нативная проверка: 1 поток. Лишние потоки не ускоряют ядро и только создают очередь.",
+                            if (selectedEngine == CheckerEngineType.MIHOMO) "Mihomo: до 8 параллельных проверок. Xray: 1 поток из-за блокировки внутри native-библиотеки." else "Xray: 1 поток — native-библиотека сериализует проверки.",
                             color = TextSecondary,
                             fontSize = 11.sp
                         )
