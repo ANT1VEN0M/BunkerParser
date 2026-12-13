@@ -90,6 +90,38 @@ object CoreNativeManager {
         }
     }
 
+    fun measureOutboundDelays(
+        config: String,
+        checks: List<Pair<String, String>>,
+        requiredSuccesses: Int
+    ): Map<String, Long> {
+        if (!initialized.get() || checks.isEmpty()) return emptyMap()
+        val started = System.currentTimeMillis()
+        return try {
+            // One native Xray instance handles all URLs for this node. This avoids
+            // rebuilding and restarting the full core once per service.
+            val response = Libv2ray.measureOutboundDelayMulti(
+                config,
+                checks.joinToString("\n") { it.second },
+                requiredSuccesses.coerceIn(1, checks.size)
+            )
+            val values = response.split(",")
+            val passed = linkedMapOf<String, Long>()
+            checks.forEachIndexed { index, check ->
+                val ping = values.getOrNull(index)?.toLongOrNull() ?: 0L
+                if (ping > 0L) passed[check.first] = ping
+            }
+            val elapsed = System.currentTimeMillis() - started
+            if (elapsed >= 2500L || passed.isEmpty()) {
+                DiagnosticLog.event("XRAY batch probe | services=${passed.keys.joinToString(",").ifBlank { "-" }} | elapsed=${elapsed}ms")
+            }
+            passed
+        } catch (e: Throwable) {
+            DiagnosticLog.event("XRAY batch probe FAILED | ${e.javaClass.simpleName}: ${e.message}")
+            emptyMap()
+        }
+    }
+
     fun measureOutboundDelay(config: String, testUrl: String): Long {
         if (!initialized.get()) {
             return -1L
