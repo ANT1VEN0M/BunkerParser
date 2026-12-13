@@ -22,11 +22,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -127,6 +130,7 @@ fun MainScreen(
     val savedGithubBranch by viewModel.savedGithubBranch.collectAsState()
 
     var showSettings by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     var showUrlDialog by remember { mutableStateOf(false) }
     var inputUrlText by remember { mutableStateOf("") }
 
@@ -271,6 +275,23 @@ fun MainScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        // Copyable diagnostics
+                        IconButton(
+                            onClick = { showDiagnostics = true },
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF141414))
+                                .border(1.dp, Color(0xFF282828), RoundedCornerShape(8.dp))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "Логи диагностики",
+                                tint = TextSecondary,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+
                         // Settings button
                         IconButton(
                             onClick = { showSettings = !showSettings },
@@ -1175,6 +1196,51 @@ fun MainScreen(
                     }
                 }
             }
+        }
+
+        if (showDiagnostics) {
+            AlertDialog(
+                onDismissRequest = { showDiagnostics = false },
+                containerColor = Color(0xFF141414),
+                title = {
+                    Text(
+                        text = "ЛОГИ ДИАГНОСТИКИ",
+                        color = TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 360.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        Text(
+                            text = viewModel.diagnosticReport().takeLast(12000),
+                            color = TextSecondary,
+                            fontSize = 10.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = { viewModel.copyDiagnosticReport() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B))
+                    ) {
+                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Скопировать")
+                    }
+                },
+                dismissButton = {
+                    OutlinedButton(onClick = { showDiagnostics = false }) {
+                        Text("Закрыть")
+                    }
+                }
+            )
         }
 
         // Dialog for loading subscription by URL
