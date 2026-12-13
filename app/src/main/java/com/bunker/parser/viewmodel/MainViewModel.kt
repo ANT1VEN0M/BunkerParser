@@ -303,7 +303,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
-                val statsResult = UriParser.extractWithStats(body, deduplicate = true)
+                // Some public GitHub feeds publish URI query separators HTML-escaped.
+                val normalizedBody = body.replace("&amp;", "&")
+                val statsResult = UriParser.extractWithStats(normalizedBody, deduplicate = true)
                 _parsedItems.value = statsResult.items
                 if (statsResult.duplicatesRemoved > 0) {
                     _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResult.items.size} нод (удалено ${statsResult.duplicatesRemoved} дублей)")
