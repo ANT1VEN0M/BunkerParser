@@ -140,7 +140,7 @@ object MihomoCoreManager {
     }
 
     suspend fun test(item: CheckItem, checks: List<Pair<String, String>>, requiredSuccesses: Int = checks.size): Map<String, Long> = testPermits.withPermit {
-        if (!ready) return@withPermit emptyMap()
+        if (!ready || checks.isEmpty()) return@withPermit emptyMap()
         val proxy = names[item.seq] ?: return@withPermit emptyMap()
         val testStarted = System.currentTimeMillis()
         val passed = linkedMapOf<String, Long>()
