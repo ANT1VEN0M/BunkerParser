@@ -71,7 +71,8 @@ class CheckEngine {
                 CoroutineScope(Dispatchers.IO).launch { MihomoCoreManager.stopAndWait() }
             }
         }
-        activeEngineType = null
+        // Keep the last engine type until a new run starts or the old run completes.
+        // This lets a rapid stop→start still wait for Mihomo's native listener when needed.
         _stats.value = _stats.value.copy(isRunning = false, isPaused = false)
     }
 
@@ -160,6 +161,7 @@ class CheckEngine {
         }
 
         if (targetItems.isEmpty()) {
+            activeEngineType = null
             _stats.value = CheckerStats(
                 total = items.size,
                 processed = 0,
