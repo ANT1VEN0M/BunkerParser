@@ -135,7 +135,7 @@ grep -nE 'WithTimeout|TLSHandshakeTimeout|Timeout:|attempts =|MeasureOutboundDel
 grep -q 'MeasureOutboundDelayMulti' libv2ray_utils.go
 grep -q '2200\*time.Millisecond' libv2ray_utils.go
 grep -q 'go func()' libv2ray_utils.go
-! grep -q 'context.WithTimeout(context.Background(), 2\*time.Second)' libv2ray_utils.go
+grep -Fq 'context.WithTimeout(context.Background(), 2200*time.Millisecond)' libv2ray_utils.go
 gofmt -w libv2ray_utils.go
 
 go install golang.org/x/mobile/cmd/gomobile@latest
