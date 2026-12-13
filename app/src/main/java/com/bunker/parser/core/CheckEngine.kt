@@ -1,6 +1,7 @@
 package com.bunker.parser.core
 
 import android.content.Context
+import com.bunker.parser.core.DiagnosticLog
 
 import com.bunker.parser.model.CheckItem
 import com.bunker.parser.model.CheckResult
@@ -134,6 +135,7 @@ class CheckEngine {
         engineType: CheckerEngineType = CheckerEngineType.XRAY
     ) = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext
+        DiagnosticLog.event("CHECK requested | engine=${engineType.title} mode=${mode.title} nodes=${items.size} minServices=$minServices workers=$workers timeout=${timeoutSec}s")
         val previousJob = engineJob
         stop()
         previousJob?.join()
@@ -170,7 +172,9 @@ class CheckEngine {
         val deadCounter = AtomicInteger(0)
 
         val startTime = System.currentTimeMillis()
-        val workerPoolSize = workers.coerceIn(1, 4)
+        // Mihomo native actions are serialized by one bridge mutex; extra workers only queue up.
+        val workerPoolSize = if (engineType == CheckerEngineType.MIHOMO) 1 else workers.coerceIn(1, 4)
+        DiagnosticLog.event("CHECK started | engine=${engineType.title} targets=$total workers=$workerPoolSize batchSize=$MIHOMO_BATCH_SIZE")
 
         _stats.value = CheckerStats(
             total = total,
@@ -192,7 +196,10 @@ class CheckEngine {
             for (batchItems in targetItems.chunked(MIHOMO_BATCH_SIZE)) {
                 // Each batch uses exactly one selected engine. No cross-engine fallback.
                 val mihomoReady = if (engineType == CheckerEngineType.MIHOMO) {
+                    val prepareStarted = System.currentTimeMillis()
+                    DiagnosticLog.event("MIHOMO batch prepare begin | nodes=${batchItems.size}")
                     val ready = MihomoCoreManager.prepare(context, batchItems)
+                    DiagnosticLog.event("MIHOMO batch prepare end | ready=$ready elapsed=${System.currentTimeMillis() - prepareStarted}ms reason=${MihomoCoreManager.failureReason()}")
                     if (!ready) {
                         _stats.value = _stats.value.copy(
                             currentBatch = "Mihomo не запустился: ${MihomoCoreManager.failureReason()}"
@@ -224,6 +231,7 @@ class CheckEngine {
                         }
                         if (!isRunningFlag.get()) break
 
+                        val itemStarted = System.currentTimeMillis()
                         var isAlive = false
                         var finalPing = 0L
                         val services = mutableListOf<String>()
@@ -242,68 +250,16 @@ class CheckEngine {
                                 if (preTcp > 0 || isDomain || isHy2) {
                                     // TCP is only a reachability pre-filter, not a proxy latency sample.
     
-                                    if (mode == ParseMode.BS) {
-                                        // БС: четыре целевых проверки — YA, VK, TG и внешний HTTP 204.
-                                        coroutineScope {
-                                            val yaDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://ya.ru/")
-                                            }
-                                            val vkDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://vk.com/robots.txt")
-                                            }
-                                            val tgDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
-                                            }
-                                            val intlDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://www.gstatic.com/generate_204")
-                                            }
-    
-                                            val checks = listOf(
-                                                "YA" to yaDef.await(),
-                                                "VK" to vkDef.await(),
-                                                "TG" to tgDef.await(),
-                                                "204" to intlDef.await()
-                                            )
-                                            for ((tag, ping) in checks) {
-                                                if (ping > 0) {
-                                                    services.add(tag)
-                                                    pings.add(ping)
-                                                }
-                                            }
+                                    // Native Xray bridge serializes calls. Check only until the selected service threshold is met.
+                                    for ((tag, url) in serviceChecks(mode)) {
+                                        val ping = CoreNativeManager.measureOutboundDelay(configJson, url)
+                                        if (ping > 0) {
+                                            services.add(tag)
+                                            pings.add(ping)
                                         }
-                                    } else {
-                                        // MIX / ЧС: проверяем только четыре целевых сервиса.
-                                        // Лишний baseline HTTP 204 удалён: он не влияет на результат,
-                                        // но раньше добавлял пятый последовательный вызов Xray.
-                                        coroutineScope {
-                                            val ytDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://www.youtube.com/generate_204")
-                                            }
-                                            val tgDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
-                                            }
-                                            val gptDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://chatgpt.com/robots.txt")
-                                            }
-                                            val gemDef = async(Dispatchers.IO) {
-                                                CoreNativeManager.measureOutboundDelay(configJson, "https://gemini.google.com/robots.txt")
-                                            }
-    
-                                            val checks = listOf(
-                                                "YT" to ytDef.await(),
-                                                "TG" to tgDef.await(),
-                                                "GPT" to gptDef.await(),
-                                                "GEM" to gemDef.await()
-                                            )
-                                            for ((tag, ping) in checks) {
-                                                if (ping > 0) {
-                                                    services.add(tag)
-                                                    pings.add(ping)
-                                                }
-                                            }
-                                        }
+                                        if (services.size >= minServices.coerceIn(1, 4)) break
                                     }
-    
+
                                     isAlive = services.isNotEmpty()
                                     finalPing = stablePing(pings)
                                 }
@@ -324,6 +280,10 @@ class CheckEngine {
                         )
 
                         val processed = processedCounter.incrementAndGet()
+                        val itemElapsed = System.currentTimeMillis() - itemStarted
+                        if (processed <= 10 || processed % 25 == 0 || itemElapsed >= 5000L) {
+                            DiagnosticLog.event("CHECK node #$processed | ${item.scheme} ${item.host}:${item.port} | ${if (passesFilter) "ALIVE" else "DEAD"} | services=${services.joinToString(",").ifBlank { "-" }} | elapsed=${itemElapsed}ms")
+                        }
                         if (passesFilter) {
                             aliveCounter.incrementAndGet()
                             val (geoCode, countryName) = GeoIpManager.resolveCountry(item)
@@ -395,6 +355,7 @@ class CheckEngine {
 
             // Final sort and format on completion
             publishFormattedResults(verifiedList, listLock, mode)
+            DiagnosticLog.event("CHECK finished | engine=${engineType.title} processed=${processedCounter.get()} alive=${aliveCounter.get()} dead=${deadCounter.get()}")
 
             isRunningFlag.set(false)
             isPausedFlag.set(false)
