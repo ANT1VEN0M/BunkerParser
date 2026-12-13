@@ -49,7 +49,7 @@ jobs:
     - name: Make gradlew executable
       run: chmod +x gradlew
 
-    - name: Set up Go for bounded-timeout Xray core
+    - name: Set up Go for parallel bounded-deadline Xray checks
       uses: actions/setup-go@v6
       with:
         go-version: "1.27"
@@ -60,7 +60,7 @@ jobs:
         echo "y" | sdkmanager --channel=0 --install "ndk;29.0.14206865"
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
 
-    - name: Build Xray AAR with bounded probe timeout
+    - name: Build Xray AAR with parallel bounded-deadline probes
       run: |
         chmod +x scripts/build-xray-aar.sh
         scripts/build-xray-aar.sh
