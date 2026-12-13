@@ -44,26 +44,31 @@ jobs:
       with:
         log-accepted-android-sdk-licenses: false
         cmdline-tools-version: '14742923'
-        packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools'
+        packages: 'platforms;android-37.0 build-tools;37.0.0 platform-tools cmake;3.22.1'
 
     - name: Make gradlew executable
       run: chmod +x gradlew
 
-    - name: Download Xray Core (libv2ray.aar)
-      run: |
-        mkdir -p app/libs
-        if [ ! -f "app/libs/libv2ray.aar" ]; then
-          curl -L -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar
-        fi
+    - name: Set up Go for parallel bounded-deadline Xray checks
+      uses: actions/setup-go@v6
+      with:
+        go-version: "1.27"
+        cache: false
 
-    - name: Download Mihomo Android Core (native AAR)
+    - name: Install Android NDK
       run: |
-        mkdir -p app/libs
-        VERSION="0.3.16"
-        BASE="https://github.com/oviron/libmihomo-android/releases/download/v${VERSION}"
-        curl -fL "${BASE}/libmihomo-android-v${VERSION}.aar" -o "app/libs/libmihomo-android-v${VERSION}.aar"
-        curl -fL "${BASE}/libmihomo-android-v${VERSION}.aar.sha256" -o "app/libs/libmihomo-android-v${VERSION}.aar.sha256"
-        (cd app/libs && sha256sum -c libmihomo-android-v${VERSION}.aar.sha256)
+        echo "y" | sdkmanager --channel=0 --install "ndk;28.0.13004108" "ndk;29.0.14206865" "cmake;3.22.1"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+    - name: Build Xray AAR with parallel bounded-deadline probes
+      run: |
+        chmod +x scripts/build-xray-aar.sh
+        scripts/build-xray-aar.sh
+
+    - name: Build Mihomo AAR with GET-based URLTest
+      run: |
+        chmod +x scripts/build-mihomo-aar.sh
+        scripts/build-mihomo-aar.sh
 
     - name: Prepare private release signing key
       env:
@@ -96,10 +101,13 @@ jobs:
     - name: Prepare Dist
       run: |
         mkdir -p dist
-        APK_FILE=$(find app/build/outputs/apk/release -type f -name "*.apk" | head -n 1)
-        test -n "$APK_FILE"
-        cp "$APK_FILE" "dist/BunkerParser-v${{ steps.version.outputs.version }}.apk"
-        ls -la dist/
+        APK_FILES=(app/build/outputs/apk/release/*.apk)
+        test -f "${APK_FILES[0]}"
+        for APK_FILE in "${APK_FILES[@]}"; do
+          ABI=$(basename "$APK_FILE" | sed -E 's/^app-(.*)-release\.apk$/\1/')
+          cp "$APK_FILE" "dist/BunkerParser-v${{ steps.version.outputs.version }}-$ABI.apk"
+        done
+        ls -lh dist/
 
     - name: Upload APK Artifact
       uses: actions/upload-artifact@v4
@@ -112,7 +120,7 @@ jobs:
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('v{0}', steps.version.outputs.version) }}
-        name: "Bunker Parser v${{ steps.version.outputs.version }} — Reliability Update"
+        name: "Bunker Parser v${{ steps.version.outputs.version }} — Lightweight & Diagnostics"
         draft: false
         prerelease: false
         make_latest: true
@@ -120,15 +128,21 @@ jobs:
           🐈‍⬛ **BUNKER PARSER v${{ steps.version.outputs.version }} ДЛЯ ANDROID**
 
           ### Что внутри
-          - Проверка узлов через Xray с резервной проверкой Mihomo.
+          - Независимый выбор Xray или Mihomo для проверки узлов; автоматического fallback между движками нет.
           - Раздельная проверка Telegram, YouTube, ChatGPT и Gemini; отдельный профиль для БС.
           - Импорт популярных форматов прокси, включая VLESS, VMess, Trojan, Shadowsocks и поддерживаемые Hysteria2.
           - Оценка качества узлов по числу доступных сервисов и измеренному пингу.
           - Экспорт результатов и сохранение предыдущих данных при неудачной загрузке источника.
+          - Раздельные APK под ABI устройства, уменьшенный размер загрузки за счёт ABI splits и R8.
+          - Копируемые логи диагностики запуска Xray/Mihomo и проверки серверов.
+          - Переключение между движками без ожидания завершения зависшего Xray-запроса; результаты отменённой проверки не попадают в новый запуск.
+          - Mihomo использует GET в URLTest (как Xray), сохраняет быстрый первый тест и параллельный резервный опрос сервисов; до 8 нод в ограниченном пуле. Xray использует пул до 4 независимых native probe. Реальную скорость и стабильность нужно подтвердить на устройстве.
 
           ### Важно
           - Оценка отражает только текущий запуск проверки и не гарантирует постоянную доступность узла.
-          - APK подписывается новым приватным ключом; при переходе со старой подписи может потребоваться удалить прежнюю версию перед установкой.
+          - APK подписывается постоянным ключом проекта; обновления устанавливаются поверх предыдущей версии. После однократной ротации старого ключа может потребоваться удалить только приложение, подписанное прежним ключом.
+          - В v1.3.10 одна нода проверяется одним экземпляром Xray: он повторно используется для YouTube/Telegram/ChatGPT/Gemini вместо перезапуска ядра на каждый сервис. Нативный HTTP probe ограничен двумя секундами на URL, TLS handshake — 1,2 секунды; TCP prefilter — 1–2 секунды.
+          - Публикуются отдельные APK для arm64-v8a, armeabi-v7a и x86_64 — скачивайте вариант под архитектуру устройства.
 
           💬 Чат сообщества: https://t.me/BUNKER_K0TA
           📢 Канал Бункера: https://t.me/BUNKER_KOTA

@@ -1,5 +1,9 @@
 package com.bunker.parser.model
 
+/**
+ * Public VPN subscriptions maintained by their original GitHub authors.
+ * Nodes are community-provided and can become unavailable at any time.
+ */
 enum class BunkerCloudFeed(
     val title: String,
     val iconEmoji: String,
@@ -7,67 +11,67 @@ enum class BunkerCloudFeed(
     val url: String,
     val mirrorUrl: String
 ) {
-    MIX(
-        title = "Микс",
-        iconEmoji = "🌍",
-        subtitle = "YouTube 4K",
-        url = "https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/mix.txt",
-        mirrorUrl = "https://cdn.jsdelivr.net/gh/ANT1VEN0M/Bunker-Auto-Engine@main/sub/mix_b64.txt"
+    RU_MOBILE_WL(
+        title = "РФ Mobile",
+        iconEmoji = "📱",
+        subtitle = "Белые списки · Igareck",
+        url = "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/Vless-Reality-White-Lists-Rus-Mobile.txt",
+        mirrorUrl = "https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/Vless-Reality-White-Lists-Rus-Mobile.txt"
     ),
-    BS(
-        title = "БС",
-        iconEmoji = "🤍",
-        subtitle = "РФ / РБ",
-        url = "https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/bs.txt",
-        mirrorUrl = "https://cdn.jsdelivr.net/gh/ANT1VEN0M/Bunker-Auto-Engine@main/sub/bs_b64.txt"
+    RU_MOBILE_BLACK(
+        title = "Mobile VLESS",
+        iconEmoji = "📶",
+        subtitle = "Мобильные сети · Igareck",
+        url = "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS_mobile.txt",
+        mirrorUrl = "https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/BLACK_VLESS_RUS_mobile.txt"
     ),
-    GOLD(
-        title = "VIP Gold",
-        iconEmoji = "👑",
-        subtitle = "TOP-25",
-        url = "https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/gold.txt",
-        mirrorUrl = "https://cdn.jsdelivr.net/gh/ANT1VEN0M/Bunker-Auto-Engine@main/sub/gold_b64.txt"
+    RU_BLACK_VLESS(
+        title = "РФ VLESS",
+        iconEmoji = "🇷🇺",
+        subtitle = "Чёрный список · Igareck",
+        url = "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS.txt",
+        mirrorUrl = "https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/BLACK_VLESS_RUS.txt"
     ),
-    DISCORD(
-        title = "Game Booster",
-        iconEmoji = "🎮",
-        subtitle = "Discord & Brawl",
-        url = "https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/discord.txt",
-        mirrorUrl = "https://cdn.jsdelivr.net/gh/ANT1VEN0M/Bunker-Auto-Engine@main/sub/discord_b64.txt"
+    RU_BLACK_SS(
+        title = "РФ Shadowsocks",
+        iconEmoji = "🔐",
+        subtitle = "SS + All · Igareck",
+        url = "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_SS+All_RUS.txt",
+        mirrorUrl = "https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/BLACK_SS+All_RUS.txt"
     ),
-    WARP(
-        title = "WARP MASQUE",
-        iconEmoji = "⚡",
-        subtitle = "Steam / Anti-DPI",
-        url = "https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/warp_masque_hiddify.txt",
-        mirrorUrl = "https://cdn.jsdelivr.net/gh/ANT1VEN0M/Bunker-Auto-Engine@main/sub/warp_masque_hiddify_b64.txt"
-    ),
-    RKP_WL(
-        title = "РКП Белый список",
+    RU_CIDR_CHECKED(
+        title = "РФ CIDR",
         iconEmoji = "🛡️",
-        subtitle = "Обход БС",
-        url = "https://raw.githubusercontent.com/RKPchannel/RKP_bypass_configs/refs/heads/main/whitelist.txt",
-        mirrorUrl = "https://ghfast.top/https://raw.githubusercontent.com/RKPchannel/RKP_bypass_configs/refs/heads/main/whitelist.txt"
+        subtitle = "Проверенные сети · Igareck",
+        url = "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/WHITE-CIDR-RU-checked.txt",
+        mirrorUrl = "https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/WHITE-CIDR-RU-checked.txt"
     ),
-    RKP_BL(
-        title = "РКП Чёрный список",
-        iconEmoji = "🖤",
-        subtitle = "Обход ЧС",
-        url = "https://raw.githubusercontent.com/RKPchannel/RKP_bypass_configs/refs/heads/main/blacklist.txt",
-        mirrorUrl = "https://ghfast.top/https://raw.githubusercontent.com/RKPchannel/RKP_bypass_configs/refs/heads/main/blacklist.txt"
+    CLEAN_VLESS(
+        title = "VLESS",
+        iconEmoji = "⚡",
+        subtitle = "Чистая база · kort0881",
+        url = "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/vless.txt",
+        mirrorUrl = "https://cdn.jsdelivr.net/gh/kort0881/vpn-vless-configs-russia@main/data/githubmirror/clean/vless.txt"
     ),
-    FACTORY(
-        title = "Завод",
-        iconEmoji = "🏭",
-        subtitle = "443 & 53 DNS",
-        url = "https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/factory.txt",
-        mirrorUrl = "https://cdn.jsdelivr.net/gh/ANT1VEN0M/Bunker-Auto-Engine@main/sub/factory_b64.txt"
+    CLEAN_SS(
+        title = "Shadowsocks",
+        iconEmoji = "🔒",
+        subtitle = "Чистая база · kort0881",
+        url = "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/ss.txt",
+        mirrorUrl = "https://cdn.jsdelivr.net/gh/kort0881/vpn-vless-configs-russia@main/data/githubmirror/clean/ss.txt"
     ),
-    ALL_KEYS(
-        title = "База всех нод",
-        iconEmoji = "🗄️",
-        subtitle = "Все ключи Бункера",
-        url = "https://raw.githubusercontent.com/ANT1VEN0M/Bunker-Auto-Engine/main/sub/all_keys.txt",
-        mirrorUrl = "https://cdn.jsdelivr.net/gh/ANT1VEN0M/Bunker-Auto-Engine@main/sub/all_keys_b64.txt"
+    CLEAN_TROJAN(
+        title = "Trojan",
+        iconEmoji = "🐎",
+        subtitle = "Чистая база · kort0881",
+        url = "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/trojan.txt",
+        mirrorUrl = "https://cdn.jsdelivr.net/gh/kort0881/vpn-vless-configs-russia@main/data/githubmirror/clean/trojan.txt"
+    ),
+    CLEAN_HY2(
+        title = "Hysteria 2",
+        iconEmoji = "🚀",
+        subtitle = "Чистая база · kort0881",
+        url = "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/hysteria2.txt",
+        mirrorUrl = "https://cdn.jsdelivr.net/gh/kort0881/vpn-vless-configs-russia@main/data/githubmirror/clean/hysteria2.txt"
     )
 }

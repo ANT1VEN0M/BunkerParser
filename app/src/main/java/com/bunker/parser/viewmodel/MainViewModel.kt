@@ -13,12 +13,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bunker.parser.core.CheckEngine
 import com.bunker.parser.core.CoreNativeManager
+import com.bunker.parser.core.DiagnosticLog
 import com.bunker.parser.core.UriParser
 import com.bunker.parser.model.BunkerCloudFeed
 import com.bunker.parser.model.CheckItem
 import com.bunker.parser.model.CheckResult
 import com.bunker.parser.model.CheckerStats
 import com.bunker.parser.model.ParseMode
+import com.bunker.parser.model.CheckerEngineType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,13 +36,22 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val checkEngine = CheckEngine()
+    private val startRequestActive = AtomicBoolean(false)
 
     private val _selectedMode = MutableStateFlow(ParseMode.MIX)
     val selectedMode: StateFlow<ParseMode> = _selectedMode.asStateFlow()
+
+    private val _selectedEngine = MutableStateFlow(CheckerEngineType.XRAY)
+    val selectedEngine: StateFlow<CheckerEngineType> = _selectedEngine.asStateFlow()
+
+    fun setEngine(engine: CheckerEngineType) {
+        if (!checkEngine.isRunning()) _selectedEngine.value = engine
+    }
 
     private val _minServices = MutableStateFlow(1)
     val minServices: StateFlow<Int> = _minServices.asStateFlow()
@@ -87,6 +98,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         loadSavedBackground()
         loadSavedGithubPrefs()
+    }
+
+    fun diagnosticReport(): String = DiagnosticLog.report(getApplication())
+
+    fun copyDiagnosticReport() {
+        val context = getApplication<Application>()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("BunkerParser diagnostics", diagnosticReport()))
+        viewModelScope.launch { _uiEvents.emit("Диагностика скопирована в буфер обмена") }
     }
 
     private fun loadSavedGithubPrefs() {
@@ -303,7 +323,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     return@launch
                 }
 
-                val statsResult = UriParser.extractWithStats(body, deduplicate = true)
+                // Some public GitHub feeds publish URI query separators HTML-escaped.
+                val normalizedBody = body.replace("&amp;", "&")
+                val statsResult = UriParser.extractWithStats(normalizedBody, deduplicate = true)
                 _parsedItems.value = statsResult.items
                 if (statsResult.duplicatesRemoved > 0) {
                     _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResult.items.size} нод (удалено ${statsResult.duplicatesRemoved} дублей)")
@@ -330,8 +352,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startChecking() {
+        if (!startRequestActive.compareAndSet(false, true)) {
+            DiagnosticLog.event("CHECK start ignored | another start request is already active")
+            return
+        }
         val items = _parsedItems.value
         if (items.isEmpty()) {
+            startRequestActive.set(false)
             viewModelScope.launch {
                 _uiEvents.emit("Сначала загрузите или вставьте конфиги!")
             }
@@ -339,20 +366,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         viewModelScope.launch(Dispatchers.IO) {
-            val context = getApplication<Application>()
-            if (!CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)) {
-                _uiEvents.emit("❌ Не удалось запустить Xray Core. Проверьте ресурсы приложения и повторите запуск.")
-                return@launch
+            try {
+                val context = getApplication<Application>()
+                if (_selectedEngine.value == CheckerEngineType.XRAY &&
+                    !CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)
+                ) {
+                    DiagnosticLog.event("XRAY startup aborted: initCoreEnv returned false")
+                    _uiEvents.emit("❌ Не удалось запустить Xray Core. Откройте логи диагностики и отправьте отчёт.")
+                    return@launch
+                }
+                checkEngine.start(
+                    context = context,
+                    items = items,
+                    mode = _selectedMode.value,
+                    minServices = _minServices.value,
+                    workers = _workers.value,
+                    timeoutSec = _timeoutSeconds.value,
+                    onlyFactoryPorts = _onlyFactoryPorts.value,
+                    engineType = _selectedEngine.value
+                )
+            } finally {
+                startRequestActive.set(false)
             }
-            checkEngine.start(
-                context = context,
-                items = items,
-                mode = _selectedMode.value,
-                minServices = _minServices.value,
-                workers = _workers.value,
-                timeoutSec = _timeoutSeconds.value,
-                onlyFactoryPorts = _onlyFactoryPorts.value
-            )
         }
     }
 

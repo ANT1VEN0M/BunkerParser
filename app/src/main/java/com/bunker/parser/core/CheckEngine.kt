@@ -1,11 +1,13 @@
 package com.bunker.parser.core
 
 import android.content.Context
+import com.bunker.parser.core.DiagnosticLog
 
 import com.bunker.parser.model.CheckItem
 import com.bunker.parser.model.CheckResult
 import com.bunker.parser.model.CheckerStats
 import com.bunker.parser.model.ParseMode
+import com.bunker.parser.model.CheckerEngineType
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.sync.Mutex
@@ -21,6 +23,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 
+private const val MIHOMO_BATCH_SIZE = 256
+
 class CheckEngine {
     private val _stats = MutableStateFlow(CheckerStats())
     val stats: StateFlow<CheckerStats> = _stats.asStateFlow()
@@ -31,6 +35,8 @@ class CheckEngine {
     private val isRunningFlag = AtomicBoolean(false)
     private val isPausedFlag = AtomicBoolean(false)
     private var engineJob: Job? = null
+    private val runGeneration = AtomicInteger(0)
+    @Volatile private var activeEngineType: CheckerEngineType? = null
 
     // DNS Cache to eliminate repeated DNS queries across thousands of nodes
     private val dnsCache = ConcurrentHashMap<String, InetAddress?>()
@@ -53,11 +59,44 @@ class CheckEngine {
     }
 
     fun stop() {
+        runGeneration.incrementAndGet()
         isRunningFlag.set(false)
         isPausedFlag.set(false)
-        engineJob?.cancel()
-        MihomoCoreManager.stop()
+        val stoppingJob = engineJob
+        stoppingJob?.cancel()
+        // Xray and Mihomo are independent native engines. Never call Mihomo's
+        // bridge when the active run belongs to Xray.
+        if (activeEngineType == CheckerEngineType.MIHOMO) {
+            stoppingJob?.invokeOnCompletion {
+                CoroutineScope(Dispatchers.IO).launch { MihomoCoreManager.stopAndWait() }
+            }
+        }
+        // Keep the last engine type until a new run starts or the old run completes.
+        // This lets a rapid stop→start still wait for Mihomo's native listener when needed.
         _stats.value = _stats.value.copy(isRunning = false, isPaused = false)
+    }
+
+    private fun serviceChecks(mode: ParseMode): List<Pair<String, String>> = if (mode == ParseMode.BS) {
+        listOf(
+            "YA" to "https://ya.ru/",
+            "VK" to "https://vk.com/robots.txt",
+            "TG" to "https://telegram.org/",
+            "204" to "https://www.gstatic.com/generate_204"
+        )
+    } else {
+        listOf(
+            "YT" to "https://www.youtube.com/generate_204",
+            "TG" to "https://telegram.org/",
+            "GPT" to "https://chatgpt.com/robots.txt",
+            "GEM" to "https://gemini.google.com/robots.txt"
+        )
+    }
+
+    private fun stablePing(values: List<Long>): Long {
+        val sorted = values.filter { it > 0L }.sorted()
+        if (sorted.isEmpty()) return 0L
+        // Median is less sensitive to one slow service endpoint than an arithmetic mean.
+        return sorted[sorted.size / 2]
     }
 
     private fun resolveHostSafely(host: String): InetAddress? {
@@ -97,10 +136,22 @@ class CheckEngine {
         minServices: Int = 1,
         workers: Int = 32,
         timeoutSec: Float = 2.5f,
-        onlyFactoryPorts: Boolean = false
+        onlyFactoryPorts: Boolean = false,
+        engineType: CheckerEngineType = CheckerEngineType.XRAY
     ) = withContext(Dispatchers.IO) {
         if (items.isEmpty()) return@withContext
+        DiagnosticLog.event("CHECK requested | engine=${engineType.title} mode=${mode.title} nodes=${items.size} minServices=$minServices requestedWorkers=$workers timeout=${timeoutSec}s")
+        val previousJob = engineJob
+        val previousEngine = activeEngineType
         stop()
+        // Only wait for a previous Mihomo run: Xray's synchronous native probe can
+        // take much longer than its UI timeout, but it does not own Mihomo's bridge.
+        if (previousEngine == CheckerEngineType.MIHOMO) {
+            previousJob?.join()
+            MihomoCoreManager.stopAndWait()
+        }
+        val myRun = runGeneration.incrementAndGet()
+        activeEngineType = engineType
 
         val allowedPorts = setOf(443, 53)
         val targetItems = if (onlyFactoryPorts) {
@@ -110,6 +161,7 @@ class CheckEngine {
         }
 
         if (targetItems.isEmpty()) {
+            activeEngineType = null
             _stats.value = CheckerStats(
                 total = items.size,
                 processed = 0,
@@ -128,11 +180,16 @@ class CheckEngine {
 
         val total = targetItems.size
         val processedCounter = AtomicInteger(0)
+        val startedCounter = AtomicInteger(0)
         val aliveCounter = AtomicInteger(0)
         val deadCounter = AtomicInteger(0)
 
         val startTime = System.currentTimeMillis()
-        val workerPoolSize = workers.coerceIn(1, 4)
+        // Each Xray delay call owns a separate native core instance. Keep a small
+        // bounded pool to avoid serializing all probes while protecting device RAM.
+        // Mihomo URLTest uses a larger bounded pool.
+        val workerPoolSize = if (engineType == CheckerEngineType.MIHOMO) 8 else 4
+        DiagnosticLog.event("CHECK started | engine=${engineType.title} targets=$total workers=$workerPoolSize batchSize=$MIHOMO_BATCH_SIZE")
 
         _stats.value = CheckerStats(
             total = total,
@@ -142,23 +199,34 @@ class CheckEngine {
             ratePerSec = 0f,
             isRunning = true,
             isPaused = false,
-            currentBatch = "Старт Xray + Mihomo Core ($workerPoolSize безопасных потока, режим ${mode.title})..."
+            currentBatch = "Старт ${engineType.title} ($workerPoolSize потока, режим ${mode.title})..."
         )
 
-        // Mihomo native runtime is initialized lazily only if Xray cannot verify a node.
-        // This keeps the primary Xray path isolated from a possible native Mihomo startup crash.
-        var mihomoReady = false
-        var mihomoInitAttempted = false
-        val mihomoInitMutex = Mutex()
-
+        // Keep the native Mihomo config bounded. A single config containing tens of
+        // thousands of nodes can stall or exhaust memory before fallback checks begin.
         engineJob = launch {
-            val channel = Channel<CheckItem>(capacity = Channel.BUFFERED)
             val listLock = Any()
             var lastUiUpdateMs = System.currentTimeMillis()
 
-            // Producer: sends items into channel sequentially
-            launch(Dispatchers.IO) {
-                for (item in targetItems) {
+            for (batchItems in targetItems.chunked(MIHOMO_BATCH_SIZE)) {
+                // Each batch uses exactly one selected engine. No cross-engine fallback.
+                val mihomoReady = if (engineType == CheckerEngineType.MIHOMO) {
+                    val prepareStarted = System.currentTimeMillis()
+                    DiagnosticLog.event("MIHOMO batch prepare begin | nodes=${batchItems.size}")
+                    val ready = MihomoCoreManager.prepare(context, batchItems)
+                    DiagnosticLog.event("MIHOMO batch prepare end | ready=$ready elapsed=${System.currentTimeMillis() - prepareStarted}ms reason=${MihomoCoreManager.failureReason()}")
+                    if (!ready) {
+                        _stats.value = _stats.value.copy(
+                            currentBatch = "Mihomo не запустился: ${MihomoCoreManager.failureReason()}"
+                        )
+                    }
+                    ready
+                } else false
+                val channel = Channel<CheckItem>(capacity = Channel.BUFFERED)
+
+                // Producer: sends this batch into the channel sequentially
+                launch(Dispatchers.IO) {
+                    for (item in batchItems) {
                     if (!isRunningFlag.get()) break
                     channel.send(item)
                 }
@@ -169,141 +237,69 @@ class CheckEngine {
             val workerJobs = (1..workerPoolSize).map {
                 launch(Dispatchers.IO) {
                     for (item in channel) {
-                        if (!isRunningFlag.get()) break
+                        if (!isRunningFlag.get() || runGeneration.get() != myRun) break
 
                         // Pause gate: gently suspend if user clicked pause
                         while (isPausedFlag.get()) {
-                            if (!isRunningFlag.get()) break
+                            if (!isRunningFlag.get() || runGeneration.get() != myRun) break
                             delay(250)
                         }
-                        if (!isRunningFlag.get()) break
+                        if (!isRunningFlag.get() || runGeneration.get() != myRun) break
 
-                        val configJson = XrayConfigBuilder.buildConfig(item.rawUri)
+                        val nodeIndex = startedCounter.incrementAndGet()
+                        if (nodeIndex <= 10 || nodeIndex % 25 == 0) {
+                            DiagnosticLog.event("CHECK node begin #$nodeIndex | ${item.scheme} ${item.host}:${item.port}")
+                        }
+                        val itemStarted = System.currentTimeMillis()
                         var isAlive = false
                         var finalPing = 0L
                         val services = mutableListOf<String>()
                         val pings = mutableListOf<Long>()
-                        val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1200, 3500)
 
-                        if (configJson != null) {
-                            // TCP is only a fast pre-filter. UDP-based Hy2 must still reach the core test.
-                            val preTcp = probeTcpPing(item.host, item.port, tcpTimeout)
-                            val isDomain = item.host.contains(".") && !item.host.all { it.isDigit() || it == '.' }
-                            val isHy2 = item.scheme in listOf("hysteria2", "hy2")
+                        if (engineType == CheckerEngineType.XRAY) {
+                            val configJson = XrayConfigBuilder.buildConfig(item.rawUri)
+                            val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1000, 2000)
+    
+                            if (configJson != null) {
+                                // TCP is only a fast pre-filter. UDP-based Hy2 must still reach the core test.
+                                val preTcp = probeTcpPing(item.host, item.port, tcpTimeout)
+                                val isHy2 = item.scheme in listOf("hysteria2", "hy2")
 
-                            if (preTcp > 0 || isDomain || isHy2) {
-                                if (preTcp > 0) pings.add(preTcp)
-
-                                if (mode == ParseMode.BS) {
-                                    // БС: четыре целевых проверки — YA, VK, TG и внешний HTTP 204.
-                                    coroutineScope {
-                                        val yaDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://ya.ru/")
-                                        }
-                                        val vkDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://vk.com/robots.txt")
-                                        }
-                                        val tgDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
-                                        }
-                                        val intlDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://www.gstatic.com/generate_204")
-                                        }
-
-                                        val checks = listOf(
-                                            "YA" to yaDef.await(),
-                                            "VK" to vkDef.await(),
-                                            "TG" to tgDef.await(),
-                                            "204" to intlDef.await()
-                                        )
-                                        for ((tag, ping) in checks) {
-                                            if (ping > 0) {
-                                                services.add(tag)
-                                                pings.add(ping)
-                                            }
-                                        }
+                                // Unreachable TCP endpoints cannot carry a TCP proxy session.
+                                // Do not bypass this filter for domains: dead domains were entering
+                                // expensive native HTTP probes. Hysteria2 is UDP-based and bypasses it.
+                                if (preTcp > 0 || isHy2) {
+                                    // TCP is only a reachability pre-filter, not a proxy latency sample.
+    
+                                    // Reuse one Xray core for all service URLs on this node.
+                                    // The native batch call stops as soon as minServices succeed.
+                                    val passed = CoreNativeManager.measureOutboundDelays(
+                                        configJson,
+                                        serviceChecks(mode),
+                                        minServices
+                                    )
+                                    for ((tag, ping) in passed) {
+                                        services.add(tag)
+                                        pings.add(ping)
                                     }
-                                } else {
-                                    // MIX / ЧС: проверяем только четыре целевых сервиса.
-                                    // Лишний baseline HTTP 204 удалён: он не влияет на результат,
-                                    // но раньше добавлял пятый последовательный вызов Xray.
-                                    coroutineScope {
-                                        val ytDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://www.youtube.com/generate_204")
-                                        }
-                                        val tgDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://telegram.org/")
-                                        }
-                                        val gptDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://chatgpt.com/robots.txt")
-                                        }
-                                        val gemDef = async(Dispatchers.IO) {
-                                            CoreNativeManager.measureOutboundDelay(configJson, "https://gemini.google.com/robots.txt")
-                                        }
 
-                                        val checks = listOf(
-                                            "YT" to ytDef.await(),
-                                            "TG" to tgDef.await(),
-                                            "GPT" to gptDef.await(),
-                                            "GEM" to gemDef.await()
-                                        )
-                                        for ((tag, ping) in checks) {
-                                            if (ping > 0) {
-                                                services.add(tag)
-                                                pings.add(ping)
-                                            }
-                                        }
-                                    }
-                                }
-
-                                isAlive = services.isNotEmpty()
-                                if (pings.isNotEmpty()) {
-                                    finalPing = pings.average().toLong()
+                                    isAlive = services.isNotEmpty()
+                                    finalPing = stablePing(pings)
                                 }
                             }
-                        }
-                        
-                        // If Xray cannot establish a working route, retry the same node with native Mihomo.
-                        if (services.size < minServices) {
-                            val canUseMihomo = mihomoInitMutex.withLock {
-                                if (!mihomoInitAttempted) {
-                                    mihomoReady = MihomoCoreManager.prepare(context, targetItems)
-                                    mihomoInitAttempted = true
-                                    if (!mihomoReady) {
-                                        _stats.value = _stats.value.copy(
-                                            currentBatch = "Mihomo не запустился — продолжаю проверку Xray"
-                                        )
-                                    }
-                                }
-                                mihomoReady
-                            }
-                            if (canUseMihomo) {
-                            val mihomoUrls = if (mode == ParseMode.BS) {
-                                listOf(
-                                    "YA" to "https://ya.ru/",
-                                    "VK" to "https://vk.com/robots.txt",
-                                    "TG" to "https://telegram.org/",
-                                    "204" to "https://www.gstatic.com/generate_204"
-                                )
-                            } else {
-                                listOf(
-                                    "YT" to "https://www.youtube.com/generate_204",
-                                    "TG" to "https://telegram.org/",
-                                    "GPT" to "https://chatgpt.com/robots.txt",
-                                    "GEM" to "https://gemini.google.com/robots.txt"
-                                )
-                            }
-                            val mihomoPassed = MihomoCoreManager.test(item, mihomoUrls)
-                            for ((tag, ping) in mihomoPassed) {
-                                if (tag !in services) {
-                                    services.add(tag)
-                                    pings.add(ping)
-                                }
+                        } else if (mihomoReady) {
+                            val passed = MihomoCoreManager.test(item, serviceChecks(mode), minServices)
+                            for ((tag, ping) in passed) {
+                                services.add(tag)
+                                pings.add(ping)
                             }
                             isAlive = services.isNotEmpty()
-                            if (pings.isNotEmpty()) finalPing = pings.average().toLong()
-                            }
+                            finalPing = stablePing(pings)
                         }
+
+                        // A synchronous native call may outlive coroutine cancellation.
+                        // Discard its result if the user has switched engines meanwhile.
+                        if (runGeneration.get() != myRun) return@launch
 
                         // УСЛОВИЕ ПРОХОЖДЕНИЯ:
                         val passesFilter = isAlive && services.isNotEmpty() && (
@@ -311,6 +307,10 @@ class CheckEngine {
                         )
 
                         val processed = processedCounter.incrementAndGet()
+                        val itemElapsed = System.currentTimeMillis() - itemStarted
+                        if (processed <= 10 || processed % 25 == 0 || itemElapsed >= 5000L) {
+                            DiagnosticLog.event("CHECK node #$processed | ${item.scheme} ${item.host}:${item.port} | ${if (passesFilter) "ALIVE" else "DEAD"} | services=${services.joinToString(",").ifBlank { "-" }} | elapsed=${itemElapsed}ms")
+                        }
                         if (passesFilter) {
                             aliveCounter.incrementAndGet()
                             val (geoCode, countryName) = GeoIpManager.resolveCountry(item)
@@ -346,7 +346,7 @@ class CheckEngine {
                             ratePerSec = rate,
                             isRunning = isRunningFlag.get(),
                             isPaused = isPausedFlag.get(),
-                            currentBatch = "${item.scheme.uppercase()} ${item.host}:${item.port}"
+                            currentBatch = "${engineType.title}: ${item.scheme.uppercase()} ${item.host}:${item.port}"
                         )
 
                         // Throttled results list emission:
@@ -375,14 +375,19 @@ class CheckEngine {
                 }
             }
 
-            workerJobs.joinAll()
-            MihomoCoreManager.stop()
+                workerJobs.joinAll()
+                // Wait for native shutdown before the next batch reuses the same listener port.
+                if (engineType == CheckerEngineType.MIHOMO) MihomoCoreManager.stopAndWait()
+            }
 
+            if (runGeneration.get() != myRun) return@launch
             // Final sort and format on completion
             publishFormattedResults(verifiedList, listLock, mode)
+            DiagnosticLog.event("CHECK finished | engine=${engineType.title} processed=${processedCounter.get()} alive=${aliveCounter.get()} dead=${deadCounter.get()}")
 
             isRunningFlag.set(false)
             isPausedFlag.set(false)
+            activeEngineType = null
             _stats.value = _stats.value.copy(
                 isRunning = false,
                 isPaused = false,

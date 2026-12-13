@@ -1,6 +1,7 @@
 package com.bunker.parser
 
 import android.content.Context
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -55,18 +56,20 @@ object ReleaseUpdateChecker {
                 if (!newer) return@withContext null
 
                 val assets = release.optJSONArray("assets")
-                var apkUrl = ""
+                val apkAssets = mutableListOf<Pair<String, String>>()
                 if (assets != null) {
                     for (index in 0 until assets.length()) {
                         val asset = assets.optJSONObject(index) ?: continue
                         val name = asset.optString("name")
                         val url = asset.optString("browser_download_url")
                         if (name.endsWith(".apk", ignoreCase = true) && url.startsWith("https://")) {
-                            apkUrl = url
-                            break
+                            apkAssets += name to url
                         }
                     }
                 }
+                val apkUrl = Build.SUPPORTED_ABIS.firstNotNullOfOrNull { abi ->
+                    apkAssets.firstOrNull { (name, _) -> name.contains("-$abi.apk", ignoreCase = true) }?.second
+                } ?: apkAssets.firstOrNull { (name, _) -> name.contains("universal", ignoreCase = true) }?.second.orEmpty()
                 val downloadUrl = when {
                     apkUrl.startsWith("https://github.com/") -> "https://ghfast.top/$apkUrl"
                     apkUrl.isNotBlank() -> apkUrl

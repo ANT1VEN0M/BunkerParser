@@ -2,14 +2,23 @@ package com.bunker.parser.core
 
 import android.content.Context
 import android.util.Base64
+import android.util.Log
+import com.bunker.parser.core.DiagnosticLog
 import com.bunker.parser.model.CheckItem
 import io.github.oviron.libmihomo.Clash
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
@@ -17,21 +26,55 @@ import kotlin.coroutines.resume
 
 /** One embedded Mihomo instance checks the complete batch through native proxy adapters. */
 object MihomoCoreManager {
-    private var ready = false
+    @Volatile private var ready = false
+    @Volatile private var listenerMayBeRunning = false
+    @Volatile private var lastFailure = ""
     private val names = HashMap<Int, String>()
     private val nativeActionMutex = Mutex()
+    // Mihomo supports concurrent delay actions for different proxy names. Keep this bounded
+    // to avoid a 7k-node feed being tested serially while still protecting the native bridge.
+    private val testPermits = Semaphore(8)
 
-    suspend fun prepare(context: Context, items: List<CheckItem>): Boolean = withContext(Dispatchers.IO) {
+    fun failureReason(): String = lastFailure.ifBlank { "причина не получена" }
+
+    suspend fun prepare(context: Context, items: List<CheckItem>): Boolean = nativeActionMutex.withLock {
+        withContext(Dispatchers.IO) {
+        ready = false
+        lastFailure = ""
+        names.clear()
+        DiagnosticLog.event("MIHOMO prepare | inputNodes=${items.size} nativeDir=${context.applicationInfo.nativeLibraryDir}")
+        var stage = "загрузка native-библиотеки"
+
+        fun fail(reason: String): Boolean {
+            ready = false
+            lastFailure = (stage + ": " + reason).take(200)
+            DiagnosticLog.event("MIHOMO FAILED | $lastFailure")
+            Log.e("BunkerParser/Mihomo", lastFailure)
+            return false
+        }
+
         try {
             Clash.load(context.applicationInfo.nativeLibraryDir)
-            check(Clash.isLoaded())
+            val loaded = Clash.isLoaded()
+            val bridgeAbi = Clash.bridgeABI()
+            DiagnosticLog.event("MIHOMO native loaded=$loaded bridgeABI=$bridgeAbi expectedABI=${Clash.EXPECTED_BRIDGE_ABI}")
+            check(loaded) { "Clash.load не загрузил библиотеку" }
+            check(bridgeAbi == Clash.EXPECTED_BRIDGE_ABI) { "несовместимый bridge ABI: $bridgeAbi" }
+
+            stage = "подготовка прокси"
             val proxies = items.mapNotNull { item ->
                 val name = "BK_" + item.seq
                 buildProxy(item, name)?.also { names[item.seq] = name }
             }
-            if (proxies.isEmpty()) return@withContext false
-            val home = File(context.filesDir, "mihomo-check").apply { mkdirs() }
-            File(home, "config.yaml").writeText(buildString {
+            DiagnosticLog.event("MIHOMO proxy conversion | accepted=${proxies.size} input=${items.size}")
+            if (proxies.isEmpty()) return@withContext fail("нет поддерживаемых конфигураций в партии")
+
+            stage = "запись конфига"
+            val home = File(context.filesDir, "mihomo-check").apply {
+                check(exists() || mkdirs()) { "не удалось создать рабочую папку" }
+            }
+            val configFile = File(home, "config.yaml")
+            configFile.writeText(buildString {
                 appendLine("mixed-port: 17891")
                 appendLine("allow-lan: false")
                 appendLine("bind-address: 127.0.0.1")
@@ -43,57 +86,136 @@ object MihomoCoreManager {
                 appendLine("rules:")
                 appendLine("  - MATCH,DIRECT")
             })
-            val init = JSONObject().put("home-dir", home.absolutePath)
-                .put("version", android.os.Build.VERSION.SDK_INT).toString()
-            val error = withTimeout(60_000) {
+
+            stage = "проверка YAML"
+            val validationRaw = withTimeout(10_000) {
                 suspendCancellableCoroutine<String?> { c ->
-                    Clash.quickSetup(init, "{}") { result -> if (c.isActive) c.resume(result) }
+                    val action = JSONObject()
+                        .put("id", "bk-validate-" + System.nanoTime())
+                        .put("method", "validateConfig")
+                        .put("data", configFile.absolutePath)
+                        .toString()
+                    Clash.invokeAction(action) { raw ->
+                        if (c.isActive) c.resume(raw)
+                    }
                 }
             }
-            ready = error.isNullOrBlank()
-            ready
-        } catch (_: Throwable) {
-            ready = false
-            false
+            val validation = JSONObject(validationRaw.orEmpty())
+            DiagnosticLog.event("MIHOMO YAML validation | code=${validation.optInt("code", -1)} response=${validation.optString("data").take(300)}")
+            if (validation.optInt("code", -1) != 0) {
+                return@withContext fail(validation.optString("data").ifBlank { "не удалось проверить YAML" })
+            }
+            val validationError = validation.optString("data")
+            if (validationError.isNotBlank()) return@withContext fail(validationError)
+
+            stage = "запуск и применение конфига"
+            val init = JSONObject().put("home-dir", home.absolutePath)
+                .put("version", android.os.Build.VERSION.SDK_INT).toString()
+            listenerMayBeRunning = true
+            val setupStarted = System.currentTimeMillis()
+            DiagnosticLog.event("MIHOMO quickSetup begin | home=${home.absolutePath}")
+            val error = withTimeout(60_000) {
+                suspendCancellableCoroutine<String?> { c ->
+                    Clash.quickSetup(init, "{}") { result ->
+                        if (c.isActive) c.resume(result)
+                    }
+                }
+            }
+            DiagnosticLog.event("MIHOMO quickSetup end | elapsed=${System.currentTimeMillis() - setupStarted}ms error=${error.orEmpty().take(300)}")
+            if (error == null) return@withContext fail("quickSetup вернул пустой ответ")
+            if (error.isNotBlank()) return@withContext fail(error)
+
+            ready = true
+            lastFailure = ""
+            DiagnosticLog.event("MIHOMO ready | proxies=${proxies.size}")
+            true
+        } catch (e: TimeoutCancellationException) {
+            fail("тайм-аут")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            fail(e.javaClass.simpleName + ": " + (e.message ?: "без описания"))
+        }
         }
     }
 
-    suspend fun test(item: CheckItem, checks: List<Pair<String, String>>): Map<String, Long> = nativeActionMutex.withLock {
-        if (!ready) return@withLock emptyMap()
-        val proxy = names[item.seq] ?: return emptyMap()
+    suspend fun test(item: CheckItem, checks: List<Pair<String, String>>, requiredSuccesses: Int = checks.size): Map<String, Long> = testPermits.withPermit {
+        if (!ready || checks.isEmpty()) return@withPermit emptyMap()
+        val proxy = names[item.seq] ?: return@withPermit emptyMap()
+        val testStarted = System.currentTimeMillis()
         val passed = linkedMapOf<String, Long>()
-        for ((tag, url) in checks) {
-            val delay = try { withTimeout(8_000) {
-                suspendCancellableCoroutine<Long> { c ->
-                    val data = JSONObject().put("proxy-name", proxy).put("test-url", url).put("timeout", 4500)
-                    val action = JSONObject().put("id", "bk-" + System.nanoTime())
-                        .put("method", "testDelay").put("data", data.toString()).toString()
-                    try {
-                        Clash.invokeAction(action) { raw ->
-                            if (!c.isActive) return@invokeAction
-                            val ms = try {
-                                val obj = JSONObject(raw.orEmpty())
-                                if (obj.optInt("code", -1) == 0) (obj.opt("data") as? Number)?.toLong() ?: -1L else -1L
-                            } catch (_: Exception) { -1L }
-                            c.resume(ms)
-                        }
-                    } catch (_: Throwable) { if (c.isActive) c.resume(-1L) }
+        val required = requiredSuccesses.coerceIn(1, checks.size)
+
+        suspend fun probe(tag: String, url: String): Pair<String, Long> {
+            val delay = try {
+                withTimeout(5_500) {
+                    suspendCancellableCoroutine<Long> { c ->
+                        val data = JSONObject().put("proxy-name", proxy).put("test-url", url).put("timeout", 4500)
+                        val action = JSONObject().put("id", "bk-" + System.nanoTime())
+                            .put("method", "testDelay").put("data", data.toString()).toString()
+                        try {
+                            Clash.invokeAction(action) { raw ->
+                                if (!c.isActive) return@invokeAction
+                                val ms = try {
+                                    val obj = JSONObject(raw.orEmpty())
+                                    if (obj.optInt("code", -1) == 0) (obj.opt("data") as? Number)?.toLong() ?: -1L else -1L
+                                } catch (_: Exception) { -1L }
+                                c.resume(ms)
+                            }
+                        } catch (_: Throwable) { if (c.isActive) c.resume(-1L) }
+                    }
                 }
-            } } catch (_: Throwable) { -1L }
+            } catch (_: Throwable) { -1L }
+            return tag to delay
+        }
+
+        // Preserve the fast path: most nodes pass the first service immediately.
+        // If it fails (or more services are required), probe the remaining URLs
+        // concurrently instead of adding up three or four native 4.5s timeouts.
+        val first = checks.firstOrNull()
+        if (first != null) {
+            val (tag, delay) = probe(first.first, first.second)
             if (delay > 0) passed[tag] = delay
+        }
+        if (passed.size < required && checks.size > 1) {
+            val remaining = checks.drop(if (first == null) 0 else 1)
+            val results = coroutineScope {
+                remaining.map { (tag, url) -> async(Dispatchers.IO) { probe(tag, url) } }.awaitAll()
+            }
+            for ((tag, delay) in results) if (delay > 0) passed[tag] = delay
+        }
+
+        val elapsed = System.currentTimeMillis() - testStarted
+        if (elapsed >= 3000L || passed.isEmpty()) {
+            DiagnosticLog.event("MIHOMO test | ${item.scheme} ${item.host}:${item.port} | services=${passed.keys.joinToString(",").ifBlank { "-" }} | required=$required | parallelFallback=${checks.size - 1} | elapsed=${elapsed}ms")
         }
         passed
     }
 
-    fun stop() {
-        if (ready && Clash.isLoaded()) {
+    suspend fun stopAndWait() = nativeActionMutex.withLock {
+        if (listenerMayBeRunning && Clash.isLoaded()) {
             try {
-                val action = JSONObject().put("id", "bk-stop").put("method", "stopListener").put("data", "").toString()
-                Clash.invokeAction(action) { }
-            } catch (_: Throwable) {}
+                withTimeout(3_000) {
+                    suspendCancellableCoroutine<Unit> { c ->
+                        val action = JSONObject().put("id", "bk-stop-" + System.nanoTime())
+                            .put("method", "stopListener").put("data", "").toString()
+                        Clash.invokeAction(action) {
+                            listenerMayBeRunning = false
+                            if (c.isActive) c.resume(Unit)
+                        }
+                    }
+                }
+            } catch (_: TimeoutCancellationException) {
+                Log.w("BunkerParser/Mihomo", "stopListener did not confirm shutdown")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                Log.w("BunkerParser/Mihomo", "stopListener action failed")
+            }
         }
         ready = false
         names.clear()
+        DiagnosticLog.event("MIHOMO listener stopped/reset")
     }
 
     private fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ") + "\""
