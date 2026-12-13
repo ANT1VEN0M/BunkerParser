@@ -185,10 +185,10 @@ class CheckEngine {
         val deadCounter = AtomicInteger(0)
 
         val startTime = System.currentTimeMillis()
-        // Xray's libv2ray bridge serializes measureOutboundDelay process-wide.
-        // Mihomo accepts independent URLTest actions; use a bounded pool to avoid
-        // testing thousands of proxies one-by-one without flooding the native core.
-        val workerPoolSize = if (engineType == CheckerEngineType.MIHOMO) 8 else 1
+        // Each Xray delay call owns a separate native core instance. Keep a small
+        // bounded pool to avoid serializing all probes while protecting device RAM.
+        // Mihomo URLTest uses a larger bounded pool.
+        val workerPoolSize = if (engineType == CheckerEngineType.MIHOMO) 8 else 4
         DiagnosticLog.event("CHECK started | engine=${engineType.title} targets=$total workers=$workerPoolSize batchSize=$MIHOMO_BATCH_SIZE")
 
         _stats.value = CheckerStats(
@@ -271,7 +271,7 @@ class CheckEngine {
                                 if (preTcp > 0 || isHy2) {
                                     // TCP is only a reachability pre-filter, not a proxy latency sample.
     
-                                    // Native Xray bridge serializes calls. Check only until the selected service threshold is met.
+                                    // Each probe owns an independent Xray instance. Check only until the selected service threshold is met.
                                     for ((tag, url) in serviceChecks(mode)) {
                                         val ping = CoreNativeManager.measureOutboundDelay(configJson, url)
                                         if (ping > 0) {
