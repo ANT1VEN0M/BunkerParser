@@ -13,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.bunker.parser.core.CheckEngine
 import com.bunker.parser.core.CoreNativeManager
+import com.bunker.parser.core.DiagnosticLog
 import com.bunker.parser.core.UriParser
 import com.bunker.parser.model.BunkerCloudFeed
 import com.bunker.parser.model.CheckItem
@@ -95,6 +96,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         loadSavedBackground()
         loadSavedGithubPrefs()
+    }
+
+    fun diagnosticReport(): String = DiagnosticLog.report(getApplication())
+
+    fun copyDiagnosticReport() {
+        val context = getApplication<Application>()
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("BunkerParser diagnostics", diagnosticReport()))
+        viewModelScope.launch { _uiEvents.emit("Диагностика скопирована в буфер обмена") }
     }
 
     private fun loadSavedGithubPrefs() {
