@@ -96,9 +96,16 @@ object CoreNativeManager {
         if (!initialized.get()) {
             return -1L
         }
+        val started = System.currentTimeMillis()
         return try {
-            synchronized(nativeCallLock) { Libv2ray.measureOutboundDelay(config, testUrl) }
-        } catch (_: Throwable) {
+            val result = synchronized(nativeCallLock) { Libv2ray.measureOutboundDelay(config, testUrl) }
+            val elapsed = System.currentTimeMillis() - started
+            if (elapsed >= 2500L || result <= 0L) {
+                DiagnosticLog.event("XRAY probe | ${testUrl.substringAfter("://").substringBefore("/")} | result=$result | elapsed=${elapsed}ms")
+            }
+            result
+        } catch (e: Throwable) {
+            DiagnosticLog.event("XRAY probe FAILED | ${testUrl.substringAfter("://").substringBefore("/")} | ${e.javaClass.simpleName}: ${e.message}")
             -1L
         }
     }
