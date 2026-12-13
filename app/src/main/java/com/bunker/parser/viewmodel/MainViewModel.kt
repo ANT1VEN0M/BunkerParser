@@ -19,6 +19,7 @@ import com.bunker.parser.model.CheckItem
 import com.bunker.parser.model.CheckResult
 import com.bunker.parser.model.CheckerStats
 import com.bunker.parser.model.ParseMode
+import com.bunker.parser.model.CheckerEngineType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +42,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _selectedMode = MutableStateFlow(ParseMode.MIX)
     val selectedMode: StateFlow<ParseMode> = _selectedMode.asStateFlow()
+
+    private val _selectedEngine = MutableStateFlow(CheckerEngineType.XRAY)
+    val selectedEngine: StateFlow<CheckerEngineType> = _selectedEngine.asStateFlow()
+
+    fun setEngine(engine: CheckerEngineType) {
+        if (!checkEngine.isRunning()) _selectedEngine.value = engine
+    }
 
     private val _minServices = MutableStateFlow(1)
     val minServices: StateFlow<Int> = _minServices.asStateFlow()
@@ -342,7 +350,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch(Dispatchers.IO) {
             val context = getApplication<Application>()
-            if (!CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)) {
+            if (_selectedEngine.value == CheckerEngineType.XRAY &&
+                !CoreNativeManager.isReady() && !CoreNativeManager.initCoreEnv(context)
+            ) {
                 _uiEvents.emit("❌ Не удалось запустить Xray Core. Проверьте ресурсы приложения и повторите запуск.")
                 return@launch
             }
@@ -353,7 +363,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 minServices = _minServices.value,
                 workers = _workers.value,
                 timeoutSec = _timeoutSeconds.value,
-                onlyFactoryPorts = _onlyFactoryPorts.value
+                onlyFactoryPorts = _onlyFactoryPorts.value,
+                engineType = _selectedEngine.value
             )
         }
     }
