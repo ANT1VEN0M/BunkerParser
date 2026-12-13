@@ -168,6 +168,7 @@ class CheckEngine {
 
         val total = targetItems.size
         val processedCounter = AtomicInteger(0)
+        val startedCounter = AtomicInteger(0)
         val aliveCounter = AtomicInteger(0)
         val deadCounter = AtomicInteger(0)
 
@@ -231,7 +232,7 @@ class CheckEngine {
                         }
                         if (!isRunningFlag.get()) break
 
-                        val nodeIndex = processedCounter.get() + 1
+                        val nodeIndex = startedCounter.incrementAndGet()
                         if (nodeIndex <= 10 || nodeIndex % 25 == 0) {
                             DiagnosticLog.event("CHECK node begin #$nodeIndex | ${item.scheme} ${item.host}:${item.port}")
                         }
