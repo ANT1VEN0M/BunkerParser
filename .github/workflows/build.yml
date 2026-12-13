@@ -96,10 +96,13 @@ jobs:
     - name: Prepare Dist
       run: |
         mkdir -p dist
-        APK_FILE=$(find app/build/outputs/apk/release -type f -name "*.apk" | head -n 1)
-        test -n "$APK_FILE"
-        cp "$APK_FILE" "dist/BunkerParser-v${{ steps.version.outputs.version }}.apk"
-        ls -la dist/
+        APK_FILES=(app/build/outputs/apk/release/*.apk)
+        test -f "${APK_FILES[0]}"
+        for APK_FILE in "${APK_FILES[@]}"; do
+          ABI=$(basename "$APK_FILE" | sed -E 's/^app-(.*)-release\.apk$/\1/')
+          cp "$APK_FILE" "dist/BunkerParser-v${{ steps.version.outputs.version }}-$ABI.apk"
+        done
+        ls -lh dist/
 
     - name: Upload APK Artifact
       uses: actions/upload-artifact@v4
@@ -128,7 +131,8 @@ jobs:
 
           ### Важно
           - Оценка отражает только текущий запуск проверки и не гарантирует постоянную доступность узла.
-          - APK подписывается новым приватным ключом; при переходе со старой подписи может потребоваться удалить прежнюю версию перед установкой.
+          - APK подписывается постоянным ключом проекта; обновления устанавливаются поверх предыдущей версии. После однократной ротации старого ключа может потребоваться удалить только приложение, подписанное прежним ключом.
+          - Публикуются отдельные APK для arm64-v8a, armeabi-v7a и x86_64 — скачивайте вариант под архитектуру устройства.
 
           💬 Чат сообщества: https://t.me/BUNKER_K0TA
           📢 Канал Бункера: https://t.me/BUNKER_KOTA
