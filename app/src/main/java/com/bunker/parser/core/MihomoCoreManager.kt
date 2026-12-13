@@ -119,7 +119,7 @@ object MihomoCoreManager {
         }
     }
 
-    suspend fun test(item: CheckItem, checks: List<Pair<String, String>>): Map<String, Long> = nativeActionMutex.withLock {
+    suspend fun test(item: CheckItem, checks: List<Pair<String, String>>, requiredSuccesses: Int = checks.size): Map<String, Long> = nativeActionMutex.withLock {
         if (!ready) return@withLock emptyMap()
         val proxy = names[item.seq] ?: return@withLock emptyMap()
         val passed = linkedMapOf<String, Long>()
@@ -142,6 +142,7 @@ object MihomoCoreManager {
                 }
             } } catch (_: Throwable) { -1L }
             if (delay > 0) passed[tag] = delay
+            if (passed.size >= requiredSuccesses.coerceAtLeast(1)) break
         }
         passed
     }
