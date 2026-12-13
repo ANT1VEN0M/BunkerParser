@@ -231,6 +231,10 @@ class CheckEngine {
                         }
                         if (!isRunningFlag.get()) break
 
+                        val nodeIndex = processedCounter.get() + 1
+                        if (nodeIndex <= 10 || nodeIndex % 25 == 0) {
+                            DiagnosticLog.event("CHECK node begin #$nodeIndex | ${item.scheme} ${item.host}:${item.port}")
+                        }
                         val itemStarted = System.currentTimeMillis()
                         var isAlive = false
                         var finalPing = 0L
