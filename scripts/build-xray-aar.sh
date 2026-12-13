@@ -16,7 +16,7 @@ p = Path("libv2ray_utils.go")
 s = p.read_text()
 replacements = [
     ("context.WithTimeout(context.Background(), 12*time.Second)", "context.WithTimeout(context.Background(), 2*time.Second)"),
-    ("return measureInstDelay(context.Background(), inst, url)", "ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)\\n\\tdefer cancel()\\n\\treturn measureInstDelay(ctx, inst, url)"),
+    ("return measureInstDelay(context.Background(), inst, url)", "ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)\n\tdefer cancel()\n\treturn measureInstDelay(ctx, inst, url)"),
     ("TLSHandshakeTimeout: 6 * time.Second", "TLSHandshakeTimeout: 1200 * time.Millisecond"),
     ("Timeout:   12 * time.Second", "Timeout:   2 * time.Second"),
     ("const attempts = 2", "const attempts = 1"),
