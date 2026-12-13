@@ -71,6 +71,15 @@ jobs:
           echo "sdk.dir=$ANDROID_HOME" > local.properties
           ./gradlew :app:assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m"
 
+      - name: Verify APK package, signature and size
+        run: |
+          for APK in app/build/outputs/apk/release/*.apk; do
+            echo "===== $(basename "$APK") ====="
+            ls -lh "$APK"
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$APK" | grep -E "Signer #1 certificate SHA-256 digest"
+            "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" | grep -E "^(package:|sdkVersion:)"
+          done
+
       - name: Upload ABI APK previews
         uses: actions/upload-artifact@v4
         with:
