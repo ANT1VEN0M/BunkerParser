@@ -185,9 +185,10 @@ class CheckEngine {
         val deadCounter = AtomicInteger(0)
 
         val startTime = System.currentTimeMillis()
-        // Both native bridges serialize their actual probe calls. Extra Xray workers
-        // only queue behind the process-wide native lock and inflate per-node elapsed time.
-        val workerPoolSize = 1
+        // Xray's libv2ray bridge serializes measureOutboundDelay process-wide.
+        // Mihomo accepts independent URLTest actions; use a bounded pool to avoid
+        // testing thousands of proxies one-by-one without flooding the native core.
+        val workerPoolSize = if (engineType == CheckerEngineType.MIHOMO) 8 else 1
         DiagnosticLog.event("CHECK started | engine=${engineType.title} targets=$total workers=$workerPoolSize batchSize=$MIHOMO_BATCH_SIZE")
 
         _stats.value = CheckerStats(
