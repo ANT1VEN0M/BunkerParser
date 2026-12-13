@@ -3,6 +3,7 @@ package com.bunker.parser.core
 import android.content.Context
 import android.provider.Settings
 import android.util.Base64
+import com.bunker.parser.core.DiagnosticLog
 import android.util.Log
 import go.Seq
 import libv2ray.Libv2ray
@@ -24,6 +25,8 @@ object CoreNativeManager {
             if (initialized.get()) {
                 true
             } else {
+                val initStarted = System.currentTimeMillis()
+                DiagnosticLog.event("XRAY init begin")
                 try {
                     Seq.setContext(context.applicationContext)
                     val assetDir = File(context.filesDir, "xray_assets")
@@ -34,11 +37,14 @@ object CoreNativeManager {
                     copyAssetSafely(context, "geoip-only-cn-private.dat", File(assetDir, "geoip-only-cn-private.dat"))
 
                     val deviceId = getDeviceIdForXUDP(context)
+                    DiagnosticLog.event("XRAY assets | " + assetDir.listFiles()?.joinToString { "${it.name}=${it.length()}B" }.orEmpty())
                     Libv2ray.initCoreEnv(assetDir.absolutePath, deviceId)
                     initialized.set(true)
+                    DiagnosticLog.event("XRAY init ready | elapsed=${System.currentTimeMillis() - initStarted}ms")
                     true
                 } catch (e: Throwable) {
                     initialized.set(false)
+                    DiagnosticLog.event("XRAY init FAILED | ${e.javaClass.simpleName}: ${e.message}")
                     Log.e("BunkerParser", "Xray Core initialization failed", e)
                     false
                 }
