@@ -27,7 +27,8 @@ object MihomoCoreManager {
 
     fun failureReason(): String = lastFailure.ifBlank { "причина не получена" }
 
-    suspend fun prepare(context: Context, items: List<CheckItem>): Boolean = withContext(Dispatchers.IO) {
+    suspend fun prepare(context: Context, items: List<CheckItem>): Boolean = nativeActionMutex.withLock {
+        withContext(Dispatchers.IO) {
         ready = false
         lastFailure = ""
         names.clear()
@@ -113,6 +114,7 @@ object MihomoCoreManager {
         } catch (e: Throwable) {
             fail(e.javaClass.simpleName + ": " + (e.message ?: "без описания"))
         }
+        }
     }
 
     suspend fun test(item: CheckItem, checks: List<Pair<String, String>>): Map<String, Long> = nativeActionMutex.withLock {
@@ -143,7 +145,7 @@ object MihomoCoreManager {
     }
 
     suspend fun stopAndWait() = nativeActionMutex.withLock {
-        if (ready && Clash.isLoaded()) {
+        if (Clash.isLoaded()) {
             try {
                 withTimeout(3_000) {
                     suspendCancellableCoroutine<Unit> { c ->
@@ -159,17 +161,6 @@ object MihomoCoreManager {
             } catch (_: Throwable) {
                 Log.w("BunkerParser/Mihomo", "stopListener action failed")
             }
-        }
-        ready = false
-        names.clear()
-    }
-
-    fun stop() {
-        if (ready && Clash.isLoaded()) {
-            try {
-                val action = JSONObject().put("id", "bk-stop").put("method", "stopListener").put("data", "").toString()
-                Clash.invokeAction(action) { }
-            } catch (_: Throwable) {}
         }
         ready = false
         names.clear()
