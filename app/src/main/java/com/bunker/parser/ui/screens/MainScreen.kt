@@ -83,6 +83,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bunker.parser.model.ParseMode
+import com.bunker.parser.model.CheckerEngineType
 import com.bunker.parser.ui.components.AnalyticsBlock
 import com.bunker.parser.ui.components.ConfigCard
 import com.bunker.parser.ui.components.CyberHud
@@ -108,6 +109,7 @@ fun MainScreen(
 ) {
     val context = LocalContext.current
     val selectedMode by viewModel.selectedMode.collectAsState()
+    val selectedEngine by viewModel.selectedEngine.collectAsState()
     val minServices by viewModel.minServices.collectAsState()
     val strictAll4 by viewModel.strictAll4.collectAsState()
     val workers by viewModel.workers.collectAsState()
@@ -518,6 +520,45 @@ fun MainScreen(
                             .border(1.dp, BunkerCardBorder, RoundedCornerShape(14.dp))
                             .padding(14.dp)
                     ) {
+                        Text(
+                            text = "ДВИЖОК ПРОВЕРКИ",
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            listOf(CheckerEngineType.XRAY, CheckerEngineType.MIHOMO).forEach { engine ->
+                                val selected = selectedEngine == engine
+                                OutlinedButton(
+                                    onClick = { viewModel.setEngine(engine) },
+                                    modifier = Modifier.weight(1f),
+                                    enabled = !stats.isRunning,
+                                    shape = RoundedCornerShape(8.dp),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = if (selected) Color(0xFF2A0A0E) else Color.Transparent,
+                                        contentColor = if (selected) Color(0xFFEF4444) else TextSecondary
+                                    )
+                                ) {
+                                    Text(engine.title, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                        Text(
+                            text = if (selectedEngine == CheckerEngineType.XRAY)
+                                "Проверка только Xray. Mihomo не запускается."
+                            else "Проверка только Mihomo. Xray не запускается.",
+                            color = TextMuted,
+                            fontSize = 10.sp
+                        )
+                        HorizontalDivider(
+                            color = BunkerCardBorder,
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        )
+
                         // Custom Background Settings Row
                         Row(
                             modifier = Modifier.fillMaxWidth(),
