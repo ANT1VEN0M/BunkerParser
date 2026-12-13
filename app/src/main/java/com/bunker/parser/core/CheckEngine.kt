@@ -271,16 +271,16 @@ class CheckEngine {
                                 if (preTcp > 0 || isHy2) {
                                     // TCP is only a reachability pre-filter, not a proxy latency sample.
     
-                                    // Native HTTP/TLS probes have a strict 2s ceiling. Keep service checks sequential
-                                    // so one node never spawns several heavyweight Xray cores at once.
-                                    for ((tag, url) in serviceChecks(mode)) {
-                                        if (runGeneration.get() != myRun) break
-                                        val ping = CoreNativeManager.measureOutboundDelay(configJson, url)
-                                        if (ping > 0) {
-                                            services.add(tag)
-                                            pings.add(ping)
-                                        }
-                                        if (services.size >= minServices.coerceIn(1, 4)) break
+                                    // Reuse one Xray core for all service URLs on this node.
+                                    // The native batch call stops as soon as minServices succeed.
+                                    val passed = CoreNativeManager.measureOutboundDelays(
+                                        configJson,
+                                        serviceChecks(mode),
+                                        minServices
+                                    )
+                                    for ((tag, ping) in passed) {
+                                        services.add(tag)
+                                        pings.add(ping)
                                     }
 
                                     isAlive = services.isNotEmpty()
