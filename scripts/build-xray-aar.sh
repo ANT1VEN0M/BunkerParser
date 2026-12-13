@@ -106,6 +106,7 @@ grep -nE 'WithTimeout|TLSHandshakeTimeout|Timeout:|attempts =|MeasureOutboundDel
 grep -q 'MeasureOutboundDelayMulti' libv2ray_utils.go
 ! grep -q '4\*time.Second' libv2ray_utils.go
 ! grep -q '4 \* time.Second' libv2ray_utils.go
+gofmt -w libv2ray_utils.go
 
 go install golang.org/x/mobile/cmd/gomobile@latest
 export PATH="$(go env GOPATH)/bin:$PATH"
