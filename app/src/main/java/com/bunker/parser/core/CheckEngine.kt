@@ -258,7 +258,7 @@ class CheckEngine {
 
                         if (engineType == CheckerEngineType.XRAY) {
                             val configJson = XrayConfigBuilder.buildConfig(item.rawUri)
-                            val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1200, 3500)
+                            val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1000, 2000)
     
                             if (configJson != null) {
                                 // TCP is only a fast pre-filter. UDP-based Hy2 must still reach the core test.
@@ -271,8 +271,10 @@ class CheckEngine {
                                 if (preTcp > 0 || isHy2) {
                                     // TCP is only a reachability pre-filter, not a proxy latency sample.
     
-                                    // Each probe owns an independent Xray instance. Check only until the selected service threshold is met.
+                                    // Native HTTP/TLS probes have a strict 2s ceiling. Keep service checks sequential
+                                    // so one node never spawns several heavyweight Xray cores at once.
                                     for ((tag, url) in serviceChecks(mode)) {
+                                        if (runGeneration.get() != myRun) break
                                         val ping = CoreNativeManager.measureOutboundDelay(configJson, url)
                                         if (ping > 0) {
                                             services.add(tag)
