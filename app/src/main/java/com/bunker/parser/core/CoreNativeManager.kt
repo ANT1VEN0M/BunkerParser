@@ -14,8 +14,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 object CoreNativeManager {
     private val initialized = AtomicBoolean(false)
     private val initLock = Any()
-    // libv2ray's Go bridge is process-global; serialize every native call.
-    private val nativeCallLock = Any()
 
     fun isReady(): Boolean = initialized.get()
 
@@ -98,7 +96,9 @@ object CoreNativeManager {
         }
         val started = System.currentTimeMillis()
         return try {
-            val result = synchronized(nativeCallLock) { Libv2ray.measureOutboundDelay(config, testUrl) }
+            // Each call creates and closes its own Xray core instance. Allow the bounded
+            // checker worker pool to run independent probes concurrently.
+            val result = Libv2ray.measureOutboundDelay(config, testUrl)
             val elapsed = System.currentTimeMillis() - started
             if (elapsed >= 2500L || result <= 0L) {
                 DiagnosticLog.event("XRAY probe | ${testUrl.substringAfter("://").substringBefore("/")} | result=$result | elapsed=${elapsed}ms")
