@@ -13,7 +13,9 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
@@ -26,6 +28,9 @@ object MihomoCoreManager {
     @Volatile private var lastFailure = ""
     private val names = HashMap<Int, String>()
     private val nativeActionMutex = Mutex()
+    // Mihomo supports concurrent delay actions for different proxy names. Keep this bounded
+    // to avoid a 7k-node feed being tested serially while still protecting the native bridge.
+    private val testPermits = Semaphore(8)
 
     fun failureReason(): String = lastFailure.ifBlank { "причина не получена" }
 
@@ -131,9 +136,9 @@ object MihomoCoreManager {
         }
     }
 
-    suspend fun test(item: CheckItem, checks: List<Pair<String, String>>, requiredSuccesses: Int = checks.size): Map<String, Long> = nativeActionMutex.withLock {
-        if (!ready) return@withLock emptyMap()
-        val proxy = names[item.seq] ?: return@withLock emptyMap()
+    suspend fun test(item: CheckItem, checks: List<Pair<String, String>>, requiredSuccesses: Int = checks.size): Map<String, Long> = testPermits.withPermit {
+        if (!ready) return@withPermit emptyMap()
+        val proxy = names[item.seq] ?: return@withPermit emptyMap()
         val testStarted = System.currentTimeMillis()
         val passed = linkedMapOf<String, Long>()
         for ((tag, url) in checks) {
