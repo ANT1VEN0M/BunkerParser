@@ -231,10 +231,6 @@ class CheckEngine {
 
                         if (engineType == CheckerEngineType.XRAY) {
                             val configJson = XrayConfigBuilder.buildConfig(item.rawUri)
-                            var isAlive = false
-                            var finalPing = 0L
-                            val services = mutableListOf<String>()
-                            val pings = mutableListOf<Long>()
                             val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1200, 3500)
     
                             if (configJson != null) {
@@ -313,7 +309,7 @@ class CheckEngine {
                                 }
                             }
                         } else if (mihomoReady) {
-                            val passed = MihomoCoreManager.test(item, serviceChecks(mode))
+                            val passed = MihomoCoreManager.test(item, serviceChecks(mode), minServices)
                             for ((tag, ping) in passed) {
                                 services.add(tag)
                                 pings.add(ping)
