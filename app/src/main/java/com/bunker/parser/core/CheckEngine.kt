@@ -297,7 +297,8 @@ class CheckEngine {
                                     "GEM" to "https://gemini.google.com/robots.txt"
                                 )
                             }
-                            val mihomoPassed = MihomoCoreManager.test(item, mihomoUrls)
+                            val remainingMihomoUrls = mihomoUrls.filterNot { (tag, _) -> tag in services }
+                            val mihomoPassed = MihomoCoreManager.test(item, remainingMihomoUrls)
                             for ((tag, ping) in mihomoPassed) {
                                 if (tag !in services) {
                                     services.add(tag)
