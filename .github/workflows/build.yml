@@ -49,12 +49,21 @@ jobs:
     - name: Make gradlew executable
       run: chmod +x gradlew
 
-    - name: Download Xray Core (libv2ray.aar)
+    - name: Set up Go for bounded-timeout Xray core
+      uses: actions/setup-go@v6
+      with:
+        go-version: "1.27"
+        cache: false
+
+    - name: Install Android NDK
       run: |
-        mkdir -p app/libs
-        if [ ! -f "app/libs/libv2ray.aar" ]; then
-          curl -L -o app/libs/libv2ray.aar https://github.com/2dust/AndroidLibXrayLite/releases/download/v26.11.9/libv2ray.aar
-        fi
+        echo "y" | sdkmanager --channel=0 --install "ndk;29.0.14206865"
+        echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
+
+    - name: Build Xray AAR with bounded probe timeout
+      run: |
+        chmod +x scripts/build-xray-aar.sh
+        scripts/build-xray-aar.sh
 
     - name: Download Mihomo Android Core (native AAR)
       run: |
