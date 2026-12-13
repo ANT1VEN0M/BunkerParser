@@ -698,24 +698,11 @@ fun MainScreen(
                             modifier = Modifier.padding(vertical = 10.dp)
                         )
 
-                        // Workers Slider
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("Параллельные потоки (Turbo)", color = TextSecondary, fontSize = 12.sp)
-                            Text("$workers потоков", color = Color(0xFFEF4444), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        }
-                        Slider(
-                            value = workers.toFloat(),
-                            onValueChange = { viewModel.setWorkers(it.toInt()) },
-                            valueRange = 8f..64f,
-                            steps = 13,
-                            colors = SliderDefaults.colors(
-                                thumbColor = Color(0xFFEF4444),
-                                activeTrackColor = Color(0xFFDC2626),
-                                inactiveTrackColor = BunkerSurfaceVariant
-                            )
+                        // Native probe calls are serialized by the embedded cores.
+                        Text(
+                            "Нативная проверка: 1 поток. Лишние потоки не ускоряют ядро и только создают очередь.",
+                            color = TextSecondary,
+                            fontSize = 11.sp
                         )
 
                         // Timeout Slider
@@ -723,7 +710,7 @@ fun MainScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Таймаут проверки", color = TextSecondary, fontSize = 12.sp)
+                            Text("Таймаут TCP-фильтра", color = TextSecondary, fontSize = 12.sp)
                             Text(String.format("%.1f сек", timeoutSec), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         Slider(
@@ -736,6 +723,11 @@ fun MainScreen(
                                 activeTrackColor = Color(0xFF888888),
                                 inactiveTrackColor = BunkerSurfaceVariant
                             )
+                        )
+                        Text(
+                            "Важно: HTTP-проверка Xray имеет внутренний лимит ядра до 12 секунд; этот ползунок его не меняет.",
+                            color = TextSecondary,
+                            fontSize = 11.sp
                         )
                     }
                 }
