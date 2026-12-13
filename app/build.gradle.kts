@@ -11,8 +11,8 @@ android {
         applicationId = "com.bunker.parser"
         minSdk = 26
         targetSdk = 37
-        versionCode = 17
-        versionName = "1.3.4"
+        versionCode = 18
+        versionName = "1.3.5"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
