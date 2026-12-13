@@ -36,6 +36,21 @@
 
 Релиз запускается только по тегу `v*` или вручную через Actions. Обычный push в `main` не публикует APK.
 
+## ☁️ Облако Бункера — публичные подписки GitHub
+
+Встроенный каталог заменён на актуальные публичные подборки автора **[igareck](https://github.com/igareck/vpn-configs-for-russia)**. Приложение загружает исходный TXT напрямую с GitHub, при недоступности GitHub использует CDN-зеркало jsDelivr, затем самостоятельно разбирает конфигурации и проверяет узлы.
+
+| Подписка в приложении | Что загружается | Оригинальный файл |
+| --- | --- | --- |
+| ⚡ ТОП-150 | Компактная мобильная VLESS-подборка | [BLACK_VLESS_RUS_mobile.txt](https://github.com/igareck/vpn-configs-for-russia/blob/main/BLACK_VLESS_RUS_mobile.txt) |
+| 🌐 VLESS Full | Полный список VLESS из чёрного списка | [BLACK_VLESS_RUS.txt](https://github.com/igareck/vpn-configs-for-russia/blob/main/BLACK_VLESS_RUS.txt) |
+| 🤍 БС Mobile | Мобильная VLESS/Reality-подборка для белых списков | [Vless-Reality-White-Lists-Rus-Mobile.txt](https://github.com/igareck/vpn-configs-for-russia/blob/main/Vless-Reality-White-Lists-Rus-Mobile.txt) |
+| 🛡️ БС CIDR | Проверенная компактная CIDR-подборка | [WHITE-CIDR-RU-checked.txt](https://github.com/igareck/vpn-configs-for-russia/blob/main/WHITE-CIDR-RU-checked.txt) |
+
+**Автор и первоисточник:** [igareck / vpn-configs-for-russia](https://github.com/igareck/vpn-configs-for-russia). Конфигурации и доступность узлов контролирует автор источника; Бункер не присваивает себе авторство и выполняет собственную проверку после загрузки. Бесплатные публичные узлы могут быстро переставать работать — результат проверки не является гарантией постоянной доступности.
+
+---
+
 ## 📥 Установка и Скачивание
 
 Готовый APK файл собирается автоматически через GitHub Actions при каждом релизе.
