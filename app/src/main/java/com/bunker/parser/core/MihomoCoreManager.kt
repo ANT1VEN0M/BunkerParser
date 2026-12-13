@@ -7,6 +7,9 @@ import com.bunker.parser.core.DiagnosticLog
 import com.bunker.parser.model.CheckItem
 import io.github.oviron.libmihomo.Clash
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
@@ -141,30 +144,50 @@ object MihomoCoreManager {
         val proxy = names[item.seq] ?: return@withPermit emptyMap()
         val testStarted = System.currentTimeMillis()
         val passed = linkedMapOf<String, Long>()
-        for ((tag, url) in checks) {
-            val delay = try { withTimeout(8_000) {
-                suspendCancellableCoroutine<Long> { c ->
-                    val data = JSONObject().put("proxy-name", proxy).put("test-url", url).put("timeout", 4500)
-                    val action = JSONObject().put("id", "bk-" + System.nanoTime())
-                        .put("method", "testDelay").put("data", data.toString()).toString()
-                    try {
-                        Clash.invokeAction(action) { raw ->
-                            if (!c.isActive) return@invokeAction
-                            val ms = try {
-                                val obj = JSONObject(raw.orEmpty())
-                                if (obj.optInt("code", -1) == 0) (obj.opt("data") as? Number)?.toLong() ?: -1L else -1L
-                            } catch (_: Exception) { -1L }
-                            c.resume(ms)
-                        }
-                    } catch (_: Throwable) { if (c.isActive) c.resume(-1L) }
+        val required = requiredSuccesses.coerceIn(1, checks.size)
+
+        suspend fun probe(tag: String, url: String): Pair<String, Long> {
+            val delay = try {
+                withTimeout(5_500) {
+                    suspendCancellableCoroutine<Long> { c ->
+                        val data = JSONObject().put("proxy-name", proxy).put("test-url", url).put("timeout", 4500)
+                        val action = JSONObject().put("id", "bk-" + System.nanoTime())
+                            .put("method", "testDelay").put("data", data.toString()).toString()
+                        try {
+                            Clash.invokeAction(action) { raw ->
+                                if (!c.isActive) return@invokeAction
+                                val ms = try {
+                                    val obj = JSONObject(raw.orEmpty())
+                                    if (obj.optInt("code", -1) == 0) (obj.opt("data") as? Number)?.toLong() ?: -1L else -1L
+                                } catch (_: Exception) { -1L }
+                                c.resume(ms)
+                            }
+                        } catch (_: Throwable) { if (c.isActive) c.resume(-1L) }
+                    }
                 }
-            } } catch (_: Throwable) { -1L }
-            if (delay > 0) passed[tag] = delay
-            if (passed.size >= requiredSuccesses.coerceAtLeast(1)) break
+            } catch (_: Throwable) { -1L }
+            return tag to delay
         }
+
+        // Preserve the fast path: most nodes pass the first service immediately.
+        // If it fails (or more services are required), probe the remaining URLs
+        // concurrently instead of adding up three or four native 4.5s timeouts.
+        val first = checks.firstOrNull()
+        if (first != null) {
+            val (tag, delay) = probe(first.first, first.second)
+            if (delay > 0) passed[tag] = delay
+        }
+        if (passed.size < required && checks.size > 1) {
+            val remaining = checks.drop(if (first == null) 0 else 1)
+            val results = coroutineScope {
+                remaining.map { (tag, url) -> async(Dispatchers.IO) { probe(tag, url) } }.awaitAll()
+            }
+            for ((tag, delay) in results) if (delay > 0) passed[tag] = delay
+        }
+
         val elapsed = System.currentTimeMillis() - testStarted
-        if (elapsed >= 5000L || passed.isEmpty()) {
-            DiagnosticLog.event("MIHOMO test | ${item.scheme} ${item.host}:${item.port} | services=${passed.keys.joinToString(",").ifBlank { "-" }} | elapsed=${elapsed}ms")
+        if (elapsed >= 3000L || passed.isEmpty()) {
+            DiagnosticLog.event("MIHOMO test | ${item.scheme} ${item.host}:${item.port} | services=${passed.keys.joinToString(",").ifBlank { "-" }} | required=$required | parallelFallback=${checks.size - 1} | elapsed=${elapsed}ms")
         }
         passed
     }
