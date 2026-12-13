@@ -59,7 +59,7 @@ jobs:
     - name: Download Mihomo Android Core (native AAR)
       run: |
         mkdir -p app/libs
-        VERSION="0.3.16"
+        VERSION="0.3.18"
         BASE="https://github.com/oviron/libmihomo-android/releases/download/v${VERSION}"
         curl -fL "${BASE}/libmihomo-android-v${VERSION}.aar" -o "app/libs/libmihomo-android-v${VERSION}.aar"
         curl -fL "${BASE}/libmihomo-android-v${VERSION}.aar.sha256" -o "app/libs/libmihomo-android-v${VERSION}.aar.sha256"
