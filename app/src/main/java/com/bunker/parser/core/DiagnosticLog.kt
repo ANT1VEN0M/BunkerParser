@@ -3,6 +3,7 @@ package com.bunker.parser.core
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import com.bunker.parser.BuildConfig
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -18,7 +19,7 @@ object DiagnosticLog {
     fun initialize(context: Context) {
         synchronized(lock) {
             logFile = File(context.applicationContext.filesDir, "diagnostics.log")
-            appendLocked("APP start | Android=${Build.VERSION.RELEASE} API=${Build.VERSION.SDK_INT} | ABI=${Build.SUPPORTED_ABIS.joinToString()}")
+            appendLocked("APP start | version=${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) | device=${Build.MANUFACTURER} ${Build.MODEL} | Android=${Build.VERSION.RELEASE} API=${Build.VERSION.SDK_INT} | ABI=${Build.SUPPORTED_ABIS.joinToString()}")
         }
     }
 
@@ -31,6 +32,8 @@ object DiagnosticLog {
         val file = logFile ?: File(context.applicationContext.filesDir, "diagnostics.log")
         val header = buildString {
             appendLine("=== BUNKER PARSER DIAGNOSTICS ===")
+            appendLine("App version: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+            appendLine("Device: ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString()}")
             appendLine("App: ${context.packageName}")
