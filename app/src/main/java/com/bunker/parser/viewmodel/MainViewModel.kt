@@ -237,6 +237,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     stream.bufferedReader().readText()
                 } ?: ""
                 val statsResult = UriParser.extractWithStats(content, deduplicate = true)
+                if (statsResult.items.isEmpty()) {
+                    DiagnosticLog.event("IMPORT rejected | source=file | parsed=0 | previous list preserved")
+                    _uiEvents.emit("В файле не найдено поддерживаемых конфигов — предыдущий список сохранён")
+                    return@launch
+                }
                 _parsedItems.value = statsResult.items
                 if (statsResult.duplicatesRemoved > 0) {
                     _uiEvents.emit("Загружено из файла: ${statsResult.items.size} (отсеяно ${statsResult.duplicatesRemoved} дублей)")
@@ -285,6 +290,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         return@use
                     }
                     val statsResult = UriParser.extractWithStats(body, deduplicate = true)
+                    if (statsResult.items.isEmpty()) {
+                        DiagnosticLog.event("IMPORT rejected | source=url | parsed=0 | previous list preserved")
+                        _uiEvents.emit("В подписке не найдено поддерживаемых конфигов — предыдущий список сохранён")
+                        return@use
+                    }
                     _parsedItems.value = statsResult.items
                     if (statsResult.duplicatesRemoved > 0) {
                         _uiEvents.emit("Загружено по ссылке: ${statsResult.items.size} (отсеяно ${statsResult.duplicatesRemoved} дублей)")
@@ -341,6 +351,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // Some public GitHub feeds publish URI query separators HTML-escaped.
                 val normalizedBody = body.replace("&amp;", "&")
                 val statsResult = UriParser.extractWithStats(normalizedBody, deduplicate = true)
+                if (statsResult.items.isEmpty()) {
+                    DiagnosticLog.event("IMPORT rejected | source=cloud:${feed.title} | parsed=0 | previous list preserved")
+                    _uiEvents.emit("В источнике ${feed.title} не найдено поддерживаемых конфигов — предыдущий список сохранён")
+                    return@launch
+                }
                 _parsedItems.value = statsResult.items
                 if (statsResult.duplicatesRemoved > 0) {
                     _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResult.items.size} нод (удалено ${statsResult.duplicatesRemoved} дублей)")
