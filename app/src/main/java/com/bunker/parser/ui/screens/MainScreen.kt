@@ -11,6 +11,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import com.bunker.parser.R
+import com.bunker.parser.BuildConfig
 import com.bunker.parser.model.BunkerCloudFeed
 import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.layout.Arrangement
@@ -97,8 +98,6 @@ import com.bunker.parser.ui.theme.BunkerSurfaceVariant
 import com.bunker.parser.ui.theme.NeonAmber
 import com.bunker.parser.ui.theme.NeonCyan
 import com.bunker.parser.ui.theme.NeonGreen
-import com.bunker.parser.ui.theme.NeonPurple
-import com.bunker.parser.ui.theme.NeonPurpleDark
 import com.bunker.parser.ui.theme.NeonRed
 import com.bunker.parser.ui.theme.TextMuted
 import com.bunker.parser.ui.theme.TextPrimary
@@ -164,6 +163,12 @@ fun MainScreen(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
         uri?.let { viewModel.setCustomBackground(it) }
+    }
+
+    val diagnosticsSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/plain")
+    ) { uri ->
+        uri?.let { viewModel.saveDiagnosticReport(it) }
     }
 
     LaunchedEffect(Unit) {
@@ -254,7 +259,7 @@ fun MainScreen(
                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
-                                        text = "v1.3.4",
+                                        text = "v${BuildConfig.VERSION_NAME}",
                                         color = Color.White,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
@@ -1067,7 +1072,7 @@ fun MainScreen(
                             .height(44.dp),
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = Color(0xFF7C3AED)
+                            containerColor = Color(0xFF991B1B)
                         )
                     ) {
                         Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp), tint = Color.White)
@@ -1218,13 +1223,25 @@ fun MainScreen(
                     }
                 },
                 confirmButton = {
-                    Button(
-                        onClick = { viewModel.copyDiagnosticReport() },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B))
-                    ) {
-                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("Скопировать")
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                diagnosticsSaveLauncher.launch("BunkerParser-diagnostics.txt")
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444))
+                        ) {
+                            Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Сохранить TXT")
+                        }
+                        Button(
+                            onClick = { viewModel.copyDiagnosticReport() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B))
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text("Копировать")
+                        }
                     }
                 },
                 dismissButton = {
@@ -1335,7 +1352,7 @@ fun MainScreen(
                         Icon(
                             imageVector = Icons.Default.Send,
                             contentDescription = null,
-                            tint = Color(0xFFA855F7),
+                            tint = Color(0xFFEF4444),
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
