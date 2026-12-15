@@ -11,6 +11,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.bunker.parser.BuildConfig
 import com.bunker.parser.core.CheckEngine
 import com.bunker.parser.core.CoreNativeManager
 import com.bunker.parser.core.DiagnosticLog
@@ -109,6 +110,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { _uiEvents.emit("Диагностика скопирована в буфер обмена") }
     }
 
+    fun saveDiagnosticReport(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val context = getApplication<Application>()
+                val report = diagnosticReport()
+                context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
+                    output.write(report.toByteArray(Charsets.UTF_8))
+                } ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                _uiEvents.emit("Диагностика сохранена в TXT")
+            } catch (e: Exception) {
+                _uiEvents.emit("Ошибка сохранения логов: ${e.localizedMessage ?: e.message}")
+            }
+        }
+    }
+
     private fun loadSavedGithubPrefs() {
         try {
             val context = getApplication<Application>()
@@ -204,6 +220,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadFromText(rawText: String) {
         val statsResult = UriParser.extractWithStats(rawText, deduplicate = true)
+        if (statsResult.items.isEmpty()) {
+            DiagnosticLog.event("IMPORT rejected | source=text-or-clipboard | parsed=0 | previous list preserved")
+            viewModelScope.launch {
+                _uiEvents.emit("Не найдено поддерживаемых конфигов — предыдущий список сохранён")
+            }
+            return
+        }
         _parsedItems.value = statsResult.items
         viewModelScope.launch {
             if (statsResult.duplicatesRemoved > 0) {
@@ -222,6 +245,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     stream.bufferedReader().readText()
                 } ?: ""
                 val statsResult = UriParser.extractWithStats(content, deduplicate = true)
+                if (statsResult.items.isEmpty()) {
+                    DiagnosticLog.event("IMPORT rejected | source=file | parsed=0 | previous list preserved")
+                    _uiEvents.emit("В файле не найдено поддерживаемых конфигов — предыдущий список сохранён")
+                    return@launch
+                }
                 _parsedItems.value = statsResult.items
                 if (statsResult.duplicatesRemoved > 0) {
                     _uiEvents.emit("Загружено из файла: ${statsResult.items.size} (отсеяно ${statsResult.duplicatesRemoved} дублей)")
@@ -255,7 +283,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 val request = Request.Builder()
                     .url(trimmedUrl)
-                    .header("User-Agent", "BunkerParser/1.3.2 (Android)")
+                    .header("User-Agent", "BunkerParser/${BuildConfig.VERSION_NAME} (Android)")
                     .header("Accept", "*/*")
                     .build()
 
@@ -270,6 +298,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         return@use
                     }
                     val statsResult = UriParser.extractWithStats(body, deduplicate = true)
+                    if (statsResult.items.isEmpty()) {
+                        DiagnosticLog.event("IMPORT rejected | source=url | parsed=0 | previous list preserved")
+                        _uiEvents.emit("В подписке не найдено поддерживаемых конфигов — предыдущий список сохранён")
+                        return@use
+                    }
                     _parsedItems.value = statsResult.items
                     if (statsResult.duplicatesRemoved > 0) {
                         _uiEvents.emit("Загружено по ссылке: ${statsResult.items.size} (отсеяно ${statsResult.duplicatesRemoved} дублей)")
@@ -300,7 +333,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     try {
                         val request = okhttp3.Request.Builder()
                             .url(targetUrl)
-                            .header("User-Agent", "BunkerParser/1.3.2 (Android; CloudEngine)")
+                            .header("User-Agent", "BunkerParser/${BuildConfig.VERSION_NAME} (Android; CloudEngine)")
                             .header("Accept", "*/*")
                             .build()
 
@@ -326,6 +359,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 // Some public GitHub feeds publish URI query separators HTML-escaped.
                 val normalizedBody = body.replace("&amp;", "&")
                 val statsResult = UriParser.extractWithStats(normalizedBody, deduplicate = true)
+                if (statsResult.items.isEmpty()) {
+                    DiagnosticLog.event("IMPORT rejected | source=cloud:${feed.title} | parsed=0 | previous list preserved")
+                    _uiEvents.emit("В источнике ${feed.title} не найдено поддерживаемых конфигов — предыдущий список сохранён")
+                    return@launch
+                }
                 _parsedItems.value = statsResult.items
                 if (statsResult.duplicatesRemoved > 0) {
                     _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResult.items.size} нод (удалено ${statsResult.duplicatesRemoved} дублей)")

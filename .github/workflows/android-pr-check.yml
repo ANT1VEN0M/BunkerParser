@@ -89,6 +89,6 @@ jobs:
       - name: Upload ABI APK previews
         uses: actions/upload-artifact@v4
         with:
-          name: BunkerParser-v1.3.13-installable-preview
+          name: BunkerParser-v1.3.14-installable-preview
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
