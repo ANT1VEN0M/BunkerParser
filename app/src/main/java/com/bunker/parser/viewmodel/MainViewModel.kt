@@ -219,6 +219,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun loadFromText(rawText: String) {
         val statsResult = UriParser.extractWithStats(rawText, deduplicate = true)
+        if (statsResult.items.isEmpty()) {
+            DiagnosticLog.event("IMPORT rejected | source=text-or-clipboard | parsed=0 | previous list preserved")
+            viewModelScope.launch {
+                _uiEvents.emit("Не найдено поддерживаемых конфигов — предыдущий список сохранён")
+            }
+            return
+        }
         _parsedItems.value = statsResult.items
         viewModelScope.launch {
             if (statsResult.duplicatesRemoved > 0) {
