@@ -11,6 +11,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.bunker.parser.BuildConfig
 import com.bunker.parser.core.CheckEngine
 import com.bunker.parser.core.CoreNativeManager
 import com.bunker.parser.core.DiagnosticLog
@@ -282,7 +283,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                 val request = Request.Builder()
                     .url(trimmedUrl)
-                    .header("User-Agent", "BunkerParser/1.3.2 (Android)")
+                    .header("User-Agent", "BunkerParser/${BuildConfig.VERSION_NAME} (Android)")
                     .header("Accept", "*/*")
                     .build()
 
@@ -332,7 +333,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     try {
                         val request = okhttp3.Request.Builder()
                             .url(targetUrl)
-                            .header("User-Agent", "BunkerParser/1.3.2 (Android; CloudEngine)")
+                            .header("User-Agent", "BunkerParser/${BuildConfig.VERSION_NAME} (Android; CloudEngine)")
                             .header("Accept", "*/*")
                             .build()
 
