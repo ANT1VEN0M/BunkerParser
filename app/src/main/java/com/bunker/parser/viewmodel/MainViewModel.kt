@@ -109,6 +109,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { _uiEvents.emit("Диагностика скопирована в буфер обмена") }
     }
 
+    fun saveDiagnosticReport(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val context = getApplication<Application>()
+                val report = diagnosticReport()
+                context.contentResolver.openOutputStream(uri, "wt")?.use { output ->
+                    output.write(report.toByteArray(Charsets.UTF_8))
+                } ?: throw IllegalStateException("Не удалось открыть файл для записи")
+                _uiEvents.emit("Диагностика сохранена в TXT")
+            } catch (e: Exception) {
+                _uiEvents.emit("Ошибка сохранения логов: ${e.localizedMessage ?: e.message}")
+            }
+        }
+    }
+
     private fun loadSavedGithubPrefs() {
         try {
             val context = getApplication<Application>()
