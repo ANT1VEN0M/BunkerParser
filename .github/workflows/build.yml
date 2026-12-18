@@ -24,6 +24,14 @@ jobs:
       with:
         fetch-depth: '0'
 
+    - name: Verify no private signing key is tracked
+      shell: bash
+      run: |
+        if git ls-files | grep -Ei '(^|/)(keystore|signing)(/|$)|\.(jks|keystore|p12|pfx)$'; then
+          echo "::error::A private signing key file is tracked in Git."
+          exit 1
+        fi
+
     - name: Detect app version
       id: version
       shell: bash
