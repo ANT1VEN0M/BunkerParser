@@ -780,8 +780,8 @@ fun MainScreen(
                         Spacer(modifier = Modifier.height(8.dp))
                         listOf(
                             listOf(BunkerCloudFeed.RU_MOBILE_WL, BunkerCloudFeed.RU_MOBILE_BLACK, BunkerCloudFeed.RU_BLACK_VLESS),
-                            listOf(BunkerCloudFeed.RU_BLACK_SS, BunkerCloudFeed.RU_CIDR_CHECKED, BunkerCloudFeed.CLEAN_VLESS),
-                            listOf(BunkerCloudFeed.CLEAN_SS, BunkerCloudFeed.CLEAN_TROJAN, BunkerCloudFeed.CLEAN_HY2)
+                            listOf(BunkerCloudFeed.RU_CIDR_CHECKED, BunkerCloudFeed.CLEAN_VLESS, BunkerCloudFeed.CLEAN_TROJAN),
+                            listOf(BunkerCloudFeed.CLEAN_HY2)
                         ).forEachIndexed { rowIndex, feeds ->
                             if (rowIndex > 0) Spacer(modifier = Modifier.height(6.dp))
                             Row(
