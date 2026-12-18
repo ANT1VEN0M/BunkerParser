@@ -22,6 +22,13 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Verify no private signing key is tracked
+        shell: bash
+        run: |
+          if git ls-files | grep -Ei '(^|/)(keystore|signing)(/|$)|\.(jks|keystore|p12|pfx)$'; then
+            echo "::error::A private signing key file is tracked in Git."
+            exit 1
+          fi
       - name: Set up Java
         uses: actions/setup-java@v4
         with:
