@@ -46,6 +46,7 @@ jobs:
       with:
         distribution: 'temurin'
         java-version: '21'
+        cache: gradle
 
     - name: Setup Android SDK
       uses: android-actions/setup-android@v4
@@ -57,26 +58,52 @@ jobs:
     - name: Make gradlew executable
       run: chmod +x gradlew
 
+    - name: Restore cached native AARs
+      id: aar-cache
+      uses: actions/cache@v4
+      with:
+        path: |
+          app/libs/libv2ray.aar
+          app/libs/libmihomo-android-v0.3.18-bunker-get.aar
+        key: bunker-parser-native-aars-${{ runner.os }}-${{ hashFiles('scripts/build-xray-aar.sh', 'scripts/build-mihomo-aar.sh') }}
+
     - name: Set up Go for parallel bounded-deadline Xray checks
+      if: steps.aar-cache.outputs.cache-hit != 'true'
       uses: actions/setup-go@v6
       with:
         go-version: "1.27"
         cache: false
 
     - name: Install Android NDK
+      if: steps.aar-cache.outputs.cache-hit != 'true'
       run: |
         echo "y" | sdkmanager --channel=0 --install "ndk;28.0.13004108" "ndk;29.0.14206865" "cmake;3.22.1"
         echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/29.0.14206865" >> "$GITHUB_ENV"
 
-    - name: Build Xray AAR with parallel bounded-deadline probes
+    - name: Build native AARs in parallel
+      if: steps.aar-cache.outputs.cache-hit != 'true'
+      shell: bash
       run: |
-        chmod +x scripts/build-xray-aar.sh
-        scripts/build-xray-aar.sh
+        chmod +x scripts/build-xray-aar.sh scripts/build-mihomo-aar.sh
+        scripts/build-xray-aar.sh > /tmp/build-xray-aar.log 2>&1 &
+        xray_pid=$!
+        scripts/build-mihomo-aar.sh > /tmp/build-mihomo-aar.log 2>&1 &
+        mihomo_pid=$!
+        status=0
+        wait "$xray_pid" || status=1
+        wait "$mihomo_pid" || status=1
+        if [ "$status" -ne 0 ]; then
+          echo "=== Xray AAR log ==="
+          tail -120 /tmp/build-xray-aar.log
+          echo "=== Mihomo AAR log ==="
+          tail -120 /tmp/build-mihomo-aar.log
+          exit 1
+        fi
 
-    - name: Build Mihomo AAR with GET-based URLTest
+    - name: Verify native AARs are present
       run: |
-        chmod +x scripts/build-mihomo-aar.sh
-        scripts/build-mihomo-aar.sh
+        test -s app/libs/libv2ray.aar
+        test -s app/libs/libmihomo-android-v0.3.18-bunker-get.aar
 
     - name: Prepare private release signing key
       env:
