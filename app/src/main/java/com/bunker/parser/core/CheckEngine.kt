@@ -99,6 +99,10 @@ class CheckEngine {
         return sorted[sorted.size / 2]
     }
 
+    private fun isShadowsocks(item: CheckItem): Boolean =
+        item.scheme.equals("ss", ignoreCase = true) ||
+            item.scheme.equals("shadowsocks", ignoreCase = true)
+
     private fun resolveHostSafely(host: String): InetAddress? {
         if (host.isEmpty()) return null
         return dnsCache.computeIfAbsent(host) {
@@ -154,23 +158,35 @@ class CheckEngine {
         activeEngineType = engineType
 
         val allowedPorts = setOf(443, 53)
-        val targetItems = if (onlyFactoryPorts) {
+        val portFilteredItems = if (onlyFactoryPorts) {
             items.filter { it.port in allowedPorts }
         } else {
             items
         }
+        // Shadowsocks is intentionally excluded from the user's current filter:
+        // drop these nodes before probing instead of spending time checking them.
+        val skippedShadowsocks = portFilteredItems.count { isShadowsocks(it) }
+        val targetItems = portFilteredItems.filterNot { isShadowsocks(it) }
 
         if (targetItems.isEmpty()) {
             activeEngineType = null
+            val reason = when {
+                portFilteredItems.isEmpty() -> "Отсеяно: ни один узел не использует порт 443 или 53"
+                skippedShadowsocks > 0 -> "Отсеяно: Shadowsocks исключён из проверки ($skippedShadowsocks)"
+                else -> "Отсеяно: нет подходящих узлов для проверки"
+            }
             _stats.value = CheckerStats(
                 total = items.size,
                 processed = 0,
                 alive = 0,
                 dead = items.size,
                 isRunning = false,
-                currentBatch = "Отсеяно: ни один узел не использует порт 443 или 53"
+                currentBatch = reason
             )
             return@withContext
+        }
+        if (skippedShadowsocks > 0) {
+            DiagnosticLog.event("CHECK skipped Shadowsocks nodes before probing | count=$skippedShadowsocks")
         }
 
         isRunningFlag.set(true)
