@@ -32,13 +32,6 @@ enum class BunkerCloudFeed(
         url = "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_VLESS_RUS.txt",
         mirrorUrl = "https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/BLACK_VLESS_RUS.txt"
     ),
-    RU_BLACK_SS(
-        title = "РФ Shadowsocks",
-        iconEmoji = "🔐",
-        subtitle = "SS + All · Igareck",
-        url = "https://raw.githubusercontent.com/igareck/vpn-configs-for-russia/main/BLACK_SS+All_RUS.txt",
-        mirrorUrl = "https://cdn.jsdelivr.net/gh/igareck/vpn-configs-for-russia@main/BLACK_SS+All_RUS.txt"
-    ),
     RU_CIDR_CHECKED(
         title = "РФ CIDR",
         iconEmoji = "🛡️",
@@ -52,13 +45,6 @@ enum class BunkerCloudFeed(
         subtitle = "Чистая база · kort0881",
         url = "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/vless.txt",
         mirrorUrl = "https://cdn.jsdelivr.net/gh/kort0881/vpn-vless-configs-russia@main/data/githubmirror/clean/vless.txt"
-    ),
-    CLEAN_SS(
-        title = "Shadowsocks",
-        iconEmoji = "🔒",
-        subtitle = "Чистая база · kort0881",
-        url = "https://raw.githubusercontent.com/kort0881/vpn-vless-configs-russia/main/data/githubmirror/clean/ss.txt",
-        mirrorUrl = "https://cdn.jsdelivr.net/gh/kort0881/vpn-vless-configs-russia@main/data/githubmirror/clean/ss.txt"
     ),
     CLEAN_TROJAN(
         title = "Trojan",
