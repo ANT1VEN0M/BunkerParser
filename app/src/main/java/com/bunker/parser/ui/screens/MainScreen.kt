@@ -6,6 +6,10 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -207,13 +211,28 @@ fun MainScreen(
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                Color(0xFF090909),
+                                Color(0xFF0B0B0B),
                                 Color(0xFF121212),
-                                Color(0xFF090909)
+                                Color(0xFF080808)
                             )
                         )
                     )
-            )
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    Color(0x2EE50914),
+                                    Color(0x14991B1B),
+                                    Color.Transparent
+                                ),
+                                radius = 900f
+                            )
+                        )
+                )
+            }
         }
 
         // Master scrollable list covering entire screen with bottom dock inset
@@ -537,12 +556,16 @@ fun MainScreen(
 
             // Item 3: Settings collapsible panel
             item {
-                AnimatedVisibility(visible = showSettings) {
+                AnimatedVisibility(
+                    visible = showSettings,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically()
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF140D26))
+                            .background(Color(0xFF141414))
                             .border(1.dp, BunkerCardBorder, RoundedCornerShape(14.dp))
                             .padding(14.dp)
                     ) {
@@ -1298,7 +1321,10 @@ fun MainScreen(
                         OutlinedButton(
                             onClick = {
                                 val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                                val clip = clipboard?.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
+                                val primary = clipboard?.primaryClip
+                                val clip = if (primary != null && primary.itemCount > 0) {
+                                    primary.getItemAt(0).coerceToText(context)?.toString().orEmpty()
+                                } else ""
                                 if (clip.isNotBlank()) {
                                     inputUrlText = clip
                                 }
@@ -1372,7 +1398,7 @@ fun MainScreen(
                             fontSize = 12.sp
                         )
 
-                        Text("GitHub Token (PAT):", color = Color(0xFFA855F7), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text("GitHub Token (PAT):", color = Color(0xFFEF4444), fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text("Токен скрыт и не сохраняется на устройстве.", color = TextMuted, fontSize = 10.sp)
                         OutlinedTextField(
                             value = githubTokenText,
@@ -1384,7 +1410,7 @@ fun MainScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = TextPrimary,
                                 unfocusedTextColor = TextPrimary,
-                                focusedBorderColor = Color(0xFFA855F7),
+                                focusedBorderColor = Color(0xFFEF4444),
                                 unfocusedBorderColor = Color(0xFF333333)
                             )
                         )
@@ -1398,7 +1424,7 @@ fun MainScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = TextPrimary,
                                 unfocusedTextColor = TextPrimary,
-                                focusedBorderColor = Color(0xFFA855F7),
+                                focusedBorderColor = Color(0xFFEF4444),
                                 unfocusedBorderColor = Color(0xFF333333)
                             )
                         )
@@ -1419,10 +1445,10 @@ fun MainScreen(
                                     shape = RoundedCornerShape(6.dp),
                                     contentPadding = PaddingValues(0.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = if (isSel) Color(0xFF7C3AED) else Color(0xFF1E1E1E),
+                                        containerColor = if (isSel) Color(0xFF991B1B) else Color(0xFF1E1E1E),
                                         contentColor = Color.White
                                     ),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) Color(0xFFA855F7) else Color(0xFF333333))
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, if (isSel) Color(0xFFEF4444) else Color(0xFF333333))
                                 ) {
                                     Text(fName.removeSuffix(".txt"), fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -1438,7 +1464,7 @@ fun MainScreen(
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedTextColor = TextPrimary,
                                 unfocusedTextColor = TextPrimary,
-                                focusedBorderColor = Color(0xFFA855F7),
+                                focusedBorderColor = Color(0xFFEF4444),
                                 unfocusedBorderColor = Color(0xFF333333)
                             )
                         )
@@ -1456,7 +1482,7 @@ fun MainScreen(
                             )
                         },
                         enabled = !isCommittingToGithub && githubTokenText.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF7C3AED)),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF991B1B)),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         if (isCommittingToGithub) {

@@ -1,4 +1,4 @@
-# BUNKER PARSER v1.3.15 ⚡
+# BUNKER PARSER v1.3.16 ⚡
 
 <p align="center">
   <b>Кибернетический автономный парсер и чекер прокси/нод для Android</b><br>
@@ -25,6 +25,16 @@
 - 🎨 **Киберпанк интерфейс**: Чёрная тема с фирменной палитрой Бункера (Obsidian Black `#090909`, Signal Red `#DC2626`, White).
 
 ---
+
+## 🛠 Изменения v1.3.16
+
+- Ограничен размер импортируемых подписок и файлов — большие источники не переполняют память.
+- Фоновое состояние и сохранение результатов защищены от гонок и частичной записи.
+- Экспорт в Downloads выполняется в фоновом потоке с очисткой временных файлов и запасным путём сохранения.
+- Добавлена проверка ссылок GitHub перед загрузкой из облачного каталога.
+- Уточнён разбор IPv6 и портов для VLESS/VMess/Trojan/Shadowsocks/Hysteria2.
+- Исправлена генерация конфигураций Mihomo/Xray и работа GeoIP-справочника.
+- Обновлён интерфейс в фирменной палитре: чёрный, белый и красный акценты.
 
 ## 🛠 Изменения v1.3.15
 
@@ -141,14 +151,14 @@ GitHub Actions собирает отдельные APK под arm64-v8a, armeabi
 
 ---
 
-- 🚀 **OnPulse (Android v0.6.5):** [отдельный VPN-клиент на Xray](https://github.com/ANT1VEN0M/OnPulse) — [APK](https://github.com/ANT1VEN0M/OnPulse/releases/download/v0.6.5/OnPulse.apk).
+- 🚀 **OnPulse (Android v0.6.6):** [отдельный VPN-клиент на Xray](https://github.com/ANT1VEN0M/OnPulse) — [APK](https://github.com/ANT1VEN0M/OnPulse/releases/download/v0.6.6/OnPulse.apk).
 ## 📱 Ресурсы экосистемы Бункера Кота
 
 - 💬 **Чат сообщества**: [t.me/BUNKER_K0TA](https://t.me/BUNKER_K0TA)
 - 🌐 **Официальный портал Бункера**: [ant1ven0m.github.io/Bunker-Auto-Engine](https://ant1ven0m.github.io/Bunker-Auto-Engine/)
-- 💻 **BunkerVPN для Windows PC (v1.0.20)**: [Репозиторий Windows](https://github.com/ANT1VEN0M/BunkerVPN-Windows)
-- 📱 **BunkerVPN для Android (v1.4.15)**: [Репозиторий Android](https://github.com/ANT1VEN0M/BunkerVPN)
-- 📡 **Bunker URL Test для Android (v1.1.9 Universal)**: [Репозиторий Bunker-Url-Test](https://github.com/ANT1VEN0M/Bunker-Url-Test)
+- 💻 **BunkerVPN для Windows PC (v1.0.21)**: [Репозиторий Windows](https://github.com/ANT1VEN0M/BunkerVPN-Windows)
+- 📱 **BunkerVPN для Android (v1.4.16)**: [Репозиторий Android](https://github.com/ANT1VEN0M/BunkerVPN)
+- 📡 **Bunker URL Test для Android (v1.1.10 Universal)**: [Репозиторий Bunker-Url-Test](https://github.com/ANT1VEN0M/Bunker-Url-Test)
 - 🔌 **Фирменные плагины Telegram**: [Bunker Neon Loader v1.3.1 & Chat Translator v1.2.7](https://github.com/ANT1VEN0M/Bunker-Auto-Engine/tree/main/plugins)
 - 👑 **Создатель / Поддержка**: [@k0tlux](https://t.me/k0tlux)
 - 💳 **Поддержать проект (Донат)**: [Ozon Банк](https://finance.ozon.ru/apps/sbp/ozonbankpay/01a1daa7-59df-7009-9fee-796763044ce6)

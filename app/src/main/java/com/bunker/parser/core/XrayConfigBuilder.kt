@@ -47,8 +47,8 @@ object XrayConfigBuilder {
             val queryStr = if (hostAndRest.contains("?")) hostAndRest.substringAfter("?").substringBefore("#") else ""
 
             val (host, port) = extractHostAndPort(hostPortStr, 443)
-            val userId = URLDecoder.decode(userInfo, "UTF-8").trim()
-            if (userId.isEmpty() || host.isEmpty()) return null
+            val userId = safeUrlDecode(userInfo).trim()
+            if (userId.isEmpty() || host.isEmpty() || port !in 1..65535) return null
 
             val q = parseQuery(queryStr)
             val transport = (q["type"] ?: q["net"] ?: "tcp").lowercase()
@@ -103,9 +103,9 @@ object XrayConfigBuilder {
             val obj = gson.fromJson(decoded, JsonObject::class.java) ?: return null
 
             val host = obj.get("add")?.asString?.trim().orEmpty()
-            val port = obj.get("port")?.asString?.toIntOrNull() ?: 443
+            val port = obj.get("port")?.asString?.trim()?.toIntOrNull() ?: 443
             val id = obj.get("id")?.asString?.trim().orEmpty()
-            if (host.isEmpty() || id.isEmpty()) return null
+            if (host.isEmpty() || id.isEmpty() || port !in 1..65535) return null
 
             val net = obj.get("net")?.asString?.trim()?.lowercase() ?: "tcp"
             val tls = obj.get("tls")?.asString?.trim()?.lowercase() ?: "none"
@@ -167,8 +167,8 @@ object XrayConfigBuilder {
             val queryStr = if (hostAndRest.contains("?")) hostAndRest.substringAfter("?").substringBefore("#") else ""
 
             val (host, port) = extractHostAndPort(hostPortStr, 443)
-            val pass = URLDecoder.decode(password, "UTF-8").trim()
-            if (pass.isEmpty() || host.isEmpty()) return null
+            val pass = safeUrlDecode(password).trim()
+            if (pass.isEmpty() || host.isEmpty() || port !in 1..65535) return null
 
             val q = parseQuery(queryStr)
             val transport = (q["type"] ?: q["net"] ?: "tcp").lowercase()
@@ -240,7 +240,7 @@ object XrayConfigBuilder {
                 password = userinfo.substringAfter(":")
             }
 
-            if (host.isEmpty() || method.isEmpty()) return null
+            if (host.isEmpty() || method.isEmpty() || port !in 1..65535) return null
 
             val outbound = JsonObject().apply {
                 addProperty("tag", "proxy")
@@ -281,8 +281,8 @@ object XrayConfigBuilder {
             val queryStr = if (hostAndRest.contains("?")) hostAndRest.substringAfter("?").substringBefore("#") else ""
 
             val (host, port) = extractHostAndPort(hostPortStr, 443)
-            val pass = URLDecoder.decode(auth, "UTF-8").trim()
-            if (host.isEmpty()) return null
+            val pass = safeUrlDecode(auth).trim()
+            if (host.isEmpty() || port !in 1..65535) return null
 
             val q = parseQuery(queryStr)
             val sni = q["sni"] ?: host
@@ -498,20 +498,27 @@ object XrayConfigBuilder {
 
     private fun extractHostAndPort(hostPortStr: String, defaultPort: Int): Pair<String, Int> {
         val trimmed = hostPortStr.trim()
-        return if (trimmed.startsWith("[")) {
+        if (trimmed.startsWith("[")) {
             val closeIdx = trimmed.indexOf("]")
-            val host = trimmed.substring(1, closeIdx)
-            val rest = trimmed.substring(closeIdx + 1)
-            val port = rest.substringAfter(":", "").toIntOrNull() ?: defaultPort
-            host to port
-        } else if (trimmed.contains(":")) {
+            if (closeIdx > 1) {
+                val host = trimmed.substring(1, closeIdx)
+                val rest = trimmed.substring(closeIdx + 1)
+                val port = rest.substringAfter(":", "").toIntOrNull() ?: defaultPort
+                return host to port
+            }
+            return trimmed.removePrefix("[") to defaultPort
+        }
+        val colonCount = trimmed.count { it == ':' }
+        if (colonCount == 1) {
             val host = trimmed.substringBeforeLast(":")
             val port = trimmed.substringAfterLast(":").toIntOrNull() ?: defaultPort
-            host to port
-        } else {
-            trimmed to defaultPort
+            return host to port
         }
+        return trimmed to defaultPort
     }
+
+    private fun safeUrlDecode(value: String): String =
+        try { URLDecoder.decode(value, "UTF-8") } catch (_: Exception) { value }
 
     private fun parseQuery(query: String): Map<String, String> {
         if (query.isEmpty()) return emptyMap()
@@ -521,12 +528,7 @@ object XrayConfigBuilder {
             if (parts.size == 2) {
                 val key = parts[0].lowercase().trim()
                 val rawVal = parts[1].trim()
-                val value = if (key in listOf("pbk", "publickey", "sid", "shortid", "password", "key", "cert", "ech", "extra")) {
-                    try { URLDecoder.decode(rawVal, "UTF-8") } catch (_: Exception) { rawVal }
-                } else {
-                    try { URLDecoder.decode(rawVal, "UTF-8") } catch (_: Exception) { rawVal }
-                }
-                result[key] = value
+                result[key] = safeUrlDecode(rawVal)
             }
         }
         return result

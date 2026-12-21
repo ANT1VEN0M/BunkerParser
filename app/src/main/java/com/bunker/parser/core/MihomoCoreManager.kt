@@ -22,6 +22,7 @@ import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 import java.io.File
 import java.net.URLDecoder
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
 /** One embedded Mihomo instance checks the complete batch through native proxy adapters. */
@@ -29,7 +30,7 @@ object MihomoCoreManager {
     @Volatile private var ready = false
     @Volatile private var listenerMayBeRunning = false
     @Volatile private var lastFailure = ""
-    private val names = HashMap<Int, String>()
+    private val names = ConcurrentHashMap<Int, String>()
     private val nativeActionMutex = Mutex()
     // Mihomo supports concurrent delay actions for different proxy names. Keep this bounded
     // to avoid a 7k-node feed being tested serially while still protecting the native bridge.
@@ -64,7 +65,7 @@ object MihomoCoreManager {
             stage = "подготовка прокси"
             val proxies = items.mapNotNull { item ->
                 val name = "BK_" + item.seq
-                buildProxy(item, name)?.also { names[item.seq] = name }
+                runCatching { buildProxy(item, name) }.getOrNull()?.also { names[item.seq] = name }
             }
             DiagnosticLog.event("MIHOMO proxy conversion | accepted=${proxies.size} input=${items.size}")
             if (proxies.isEmpty()) return@withContext fail("нет поддерживаемых конфигураций в партии")
@@ -218,16 +219,48 @@ object MihomoCoreManager {
         DiagnosticLog.event("MIHOMO listener stopped/reset")
     }
 
-    private fun quote(s: String) = "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ") + "\""
+    private fun quote(s: String): String = buildString {
+        append('"')
+        for (ch in s) {
+            when (ch) {
+                '\\' -> append("\\\\")
+                '"' -> append("\\\"")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+            }
+        }
+        append('"')
+    }
+
+    private fun decode(value: String): String =
+        try { URLDecoder.decode(value, "UTF-8") } catch (_: Exception) { value }
+
     private fun params(uri: String): Map<String, String> = uri.substringAfter("?", "").substringBefore("#")
         .split("&").mapNotNull { p ->
             val k = p.substringBefore("=", "").lowercase()
-            if (k.isBlank()) null else k to try { URLDecoder.decode(p.substringAfter("=", ""), "UTF-8") } catch (_: Exception) { p.substringAfter("=", "") }
+            if (k.isBlank()) null else k to decode(p.substringAfter("=", ""))
         }.toMap()
+
     private fun hp(value: String): Pair<String, Int> {
-        val a = value.substringBefore("?").substringBefore("/")
-        if (a.startsWith("[")) { val e = a.indexOf("]"); if (e > 0) return a.substring(1,e) to (a.substring(e+2).toIntOrNull() ?: 443) }
-        return a.substringBeforeLast(":") to (a.substringAfterLast(":").toIntOrNull() ?: 443)
+        val a = value.substringBefore("?").substringBefore("/").trim()
+        if (a.startsWith("[")) {
+            val e = a.indexOf(']')
+            if (e > 1) {
+                val host = a.substring(1, e)
+                val rest = a.substring(e + 1)
+                val port = if (rest.startsWith(":")) rest.substring(1).toIntOrNull() ?: 443 else 443
+                return host to port
+            }
+            return "" to 443
+        }
+        val colonCount = a.count { it == ':' }
+        if (colonCount == 1) {
+            val port = a.substringAfterLast(":").toIntOrNull() ?: 443
+            return a.substringBeforeLast(":") to port
+        }
+        return a to 443
     }
 
     private fun buildProxy(item: CheckItem, name: String): String? {
@@ -237,55 +270,116 @@ object MihomoCoreManager {
         when (s) {
             "vmess" -> {
                 val b = uri.substringAfter("://").replace('-', '+').replace('_', '/')
-                val decoded = try { String(Base64.decode(b + "=".repeat((4-b.length%4)%4), Base64.DEFAULT)) } catch (_: Exception) { return null }
+                val decoded = try { String(Base64.decode(b + "=".repeat((4 - b.length % 4) % 4), Base64.DEFAULT)) } catch (_: Exception) { return null }
                 val j = try { JSONObject(decoded) } catch (_: Exception) { return null }
-                val host = j.optString("add")
-                if (host.isBlank()) return null
-                y.appendLine("    type: vmess"); y.appendLine("    server: " + quote(host))
-                y.appendLine("    port: " + j.optInt("port",443)); y.appendLine("    uuid: " + quote(j.optString("id")))
-                y.appendLine("    alterId: " + j.optInt("aid",0)); y.appendLine("    cipher: " + quote(j.optString("scy","auto")))
-                y.appendLine("    network: " + quote(j.optString("net","tcp")))
-                if (j.optString("tls") == "tls") { y.appendLine("    tls: true"); y.appendLine("    servername: " + quote(j.optString("sni").ifBlank { host })) }
-                if (j.optString("net") == "ws") { y.appendLine("    ws-opts:"); y.appendLine("      path: " + quote(j.optString("path","/"))) }
+                val host = j.optString("add").trim()
+                val port = j.opt("port")?.toString()?.trim()?.toIntOrNull() ?: 443
+                val uuid = j.optString("id").trim()
+                if (host.isBlank() || uuid.isBlank() || port !in 1..65535) return null
+                val network = j.optString("net", "tcp").lowercase()
+                val tlsMode = j.optString("tls", "").lowercase()
+                val wsHost = j.optString("host", "").trim()
+                val wsPath = j.optString("path", "/").ifBlank { "/" }
+                y.appendLine("    type: vmess")
+                y.appendLine("    server: " + quote(host))
+                y.appendLine("    port: $port")
+                y.appendLine("    uuid: " + quote(uuid))
+                y.appendLine("    alterId: " + (j.opt("aid")?.toString()?.toIntOrNull() ?: 0))
+                y.appendLine("    cipher: " + quote(j.optString("scy", "auto").ifBlank { "auto" }))
+                y.appendLine("    network: " + quote(network.ifBlank { "tcp" }))
+                if (tlsMode == "tls" || tlsMode == "1") {
+                    y.appendLine("    tls: true")
+                    y.appendLine("    servername: " + quote(j.optString("sni", "").ifBlank { wsHost.ifBlank { host } }))
+                }
+                if (network == "ws") {
+                    y.appendLine("    ws-opts:")
+                    y.appendLine("      path: " + quote(wsPath))
+                    if (wsHost.isNotBlank()) {
+                        y.appendLine("      headers:")
+                        y.appendLine("        Host: " + quote(wsHost))
+                    }
+                }
             }
             "vless", "trojan", "hysteria2", "hy2" -> {
-                val rest = uri.substringAfter("://"); val auth = rest.substringBefore("@")
-                val (host,port) = hp(rest.substringAfter("@","")); val q = params(uri)
-                if (host.isBlank()) return null
+                val rest = uri.substringAfter("://")
+                val auth = rest.substringBefore("@")
+                val (host, port) = hp(rest.substringAfter("@", ""))
+                val q = params(uri)
+                if (host.isBlank() || port !in 1..65535) return null
+                val decodedAuth = decode(auth)
                 when (s) {
                     "vless" -> {
-                        y.appendLine("    type: vless"); y.appendLine("    server: " + quote(host)); y.appendLine("    port: $port")
-                        y.appendLine("    uuid: " + quote(URLDecoder.decode(auth,"UTF-8")))
-                        y.appendLine("    network: " + quote(q["type"] ?: q["net"] ?: "tcp"))
-                        if (q["security"] == "tls" || q["security"] == "reality") {
-                            y.appendLine("    tls: true"); y.appendLine("    servername: " + quote(q["sni"] ?: host))
-                            y.appendLine("    client-fingerprint: " + quote(q["fp"] ?: "chrome"))
+                        if (decodedAuth.isBlank()) return null
+                        val network = (q["type"] ?: q["net"] ?: "tcp").lowercase()
+                        val security = (q["security"] ?: "none").lowercase()
+                        y.appendLine("    type: vless")
+                        y.appendLine("    server: " + quote(host))
+                        y.appendLine("    port: $port")
+                        y.appendLine("    uuid: " + quote(decodedAuth))
+                        y.appendLine("    network: " + quote(network))
+                        if (security == "tls" || security == "reality") {
+                            y.appendLine("    tls: true")
+                            y.appendLine("    servername: " + quote(q["sni"]?.takeIf { it.isNotBlank() } ?: host))
+                            y.appendLine("    client-fingerprint: " + quote(q["fp"]?.takeIf { it.isNotBlank() } ?: "chrome"))
                         }
-                        if (!q["flow"].isNullOrBlank()) y.appendLine("    flow: " + quote(q["flow"]!!))
-                        if (q["security"] == "reality") {
-                            y.appendLine("    reality-opts:"); y.appendLine("      public-key: " + quote(q["pbk"] ?: q["publickey"] ?: ""))
+                        if (network == "tcp" && !q["flow"].isNullOrBlank()) {
+                            y.appendLine("    flow: " + quote(q["flow"].orEmpty()))
+                        }
+                        if (security == "reality") {
+                            y.appendLine("    reality-opts:")
+                            y.appendLine("      public-key: " + quote(q["pbk"] ?: q["publickey"] ?: ""))
                             y.appendLine("      short-id: " + quote(q["sid"] ?: q["shortid"] ?: ""))
                         }
-                        if (q["type"] == "ws") { y.appendLine("    ws-opts:"); y.appendLine("      path: " + quote(q["path"] ?: "/")) }
-                        if (q["type"] == "grpc") { y.appendLine("    grpc-opts:"); y.appendLine("      grpc-service-name: " + quote(q["servicename"] ?: "")) }
+                        if (network == "ws") {
+                            val path = q["path"]?.takeIf { it.isNotBlank() } ?: "/"
+                            val wsHost = q["host"]?.takeIf { it.isNotBlank() } ?: q["sni"].orEmpty()
+                            y.appendLine("    ws-opts:")
+                            y.appendLine("      path: " + quote(path))
+                            if (wsHost.isNotBlank()) {
+                                y.appendLine("      headers:")
+                                y.appendLine("        Host: " + quote(wsHost))
+                            }
+                        }
+                        if (network == "grpc") {
+                            y.appendLine("    grpc-opts:")
+                            y.appendLine("      grpc-service-name: " + quote(q["servicename"] ?: q["serviceName"] ?: ""))
+                        }
                     }
                     "trojan" -> {
-                        y.appendLine("    type: trojan"); y.appendLine("    server: " + quote(host)); y.appendLine("    port: $port")
-                        y.appendLine("    password: " + quote(URLDecoder.decode(auth,"UTF-8"))); y.appendLine("    sni: " + quote(q["sni"] ?: host))
+                        if (decodedAuth.isBlank()) return null
+                        y.appendLine("    type: trojan")
+                        y.appendLine("    server: " + quote(host))
+                        y.appendLine("    port: $port")
+                        y.appendLine("    password: " + quote(decodedAuth))
+                        y.appendLine("    sni: " + quote(q["sni"]?.takeIf { it.isNotBlank() } ?: host))
+                        if ((q["allowinsecure"] ?: q["insecure"]) == "1") y.appendLine("    skip-cert-verify: true")
                     }
                     else -> {
-                        y.appendLine("    type: hysteria2"); y.appendLine("    server: " + quote(host)); y.appendLine("    port: $port")
-                        y.appendLine("    password: " + quote(URLDecoder.decode(auth,"UTF-8"))); y.appendLine("    sni: " + quote(q["sni"] ?: host))
-                        if (!q["obfs"].isNullOrBlank()) { y.appendLine("    obfs: " + quote(q["obfs"]!!)); y.appendLine("    obfs-password: " + quote(q["obfs-password"] ?: "")) }
+                        y.appendLine("    type: hysteria2")
+                        y.appendLine("    server: " + quote(host))
+                        y.appendLine("    port: $port")
+                        y.appendLine("    password: " + quote(decodedAuth))
+                        y.appendLine("    sni: " + quote(q["sni"]?.takeIf { it.isNotBlank() } ?: host))
+                        if ((q["insecure"] ?: q["allowinsecure"]) == "1") y.appendLine("    skip-cert-verify: true")
+                        val obfs = q["obfs"]?.takeIf { it.isNotBlank() }
+                        if (obfs != null) {
+                            y.appendLine("    obfs: " + quote(obfs))
+                            y.appendLine("    obfs-password: " + quote(q["obfs-password"] ?: q["obfspassword"] ?: ""))
+                        }
                     }
                 }
             }
             "ss" -> {
-                val body = uri.substringAfter("://"); val user = body.substringBefore("@"); val (host,port) = hp(body.substringAfter("@",""))
-                val credentials = try { String(Base64.decode(user,Base64.DEFAULT)).substringBefore("?") } catch (_: Exception) { user }
-                if (!credentials.contains(":") || host.isBlank()) return null
-                y.appendLine("    type: ss"); y.appendLine("    server: " + quote(host)); y.appendLine("    port: $port")
-                y.appendLine("    cipher: " + quote(credentials.substringBefore(":"))); y.appendLine("    password: " + quote(credentials.substringAfter(":")))
+                val body = uri.substringAfter("://")
+                val user = body.substringBefore("@")
+                val (host, port) = hp(body.substringAfter("@", ""))
+                val credentials = try { String(Base64.decode(user, Base64.DEFAULT)).substringBefore("?") } catch (_: Exception) { decode(user) }
+                if (!credentials.contains(":") || host.isBlank() || port !in 1..65535) return null
+                y.appendLine("    type: ss")
+                y.appendLine("    server: " + quote(host))
+                y.appendLine("    port: $port")
+                y.appendLine("    cipher: " + quote(credentials.substringBefore(":")))
+                y.appendLine("    password: " + quote(credentials.substringAfter(":")))
             }
             else -> return null
         }

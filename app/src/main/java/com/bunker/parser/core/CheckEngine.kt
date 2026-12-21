@@ -39,7 +39,9 @@ class CheckEngine {
     @Volatile private var activeEngineType: CheckerEngineType? = null
 
     // DNS Cache to eliminate repeated DNS queries across thousands of nodes
-    private val dnsCache = ConcurrentHashMap<String, InetAddress?>()
+    private val dnsCache = ConcurrentHashMap<String, InetAddress>()
+    private val dnsFailures = ConcurrentHashMap.newKeySet<String>()
+    @Volatile private var cleanupJob: Job? = null
 
     fun isRunning(): Boolean = isRunningFlag.get()
     fun isPaused(): Boolean = isPausedFlag.get()
@@ -66,9 +68,10 @@ class CheckEngine {
         stoppingJob?.cancel()
         // Xray and Mihomo are independent native engines. Never call Mihomo's
         // bridge when the active run belongs to Xray.
-        if (activeEngineType == CheckerEngineType.MIHOMO) {
-            stoppingJob?.invokeOnCompletion {
-                CoroutineScope(Dispatchers.IO).launch { MihomoCoreManager.stopAndWait() }
+        if (activeEngineType == CheckerEngineType.MIHOMO && stoppingJob != null) {
+            cleanupJob = CoroutineScope(Dispatchers.IO).launch {
+                stoppingJob.join()
+                MihomoCoreManager.stopAndWait()
             }
         }
         // Keep the last engine type until a new run starts or the old run completes.
@@ -81,7 +84,7 @@ class CheckEngine {
             "YA" to "https://ya.ru/",
             "VK" to "https://vk.com/robots.txt",
             "TG" to "https://telegram.org/",
-            "204" to "https://www.gstatic.com/generate_204"
+            "INTL" to "https://www.gstatic.com/generate_204"
         )
     } else {
         listOf(
@@ -105,18 +108,19 @@ class CheckEngine {
 
     private fun resolveHostSafely(host: String): InetAddress? {
         if (host.isEmpty()) return null
-        return dnsCache.computeIfAbsent(host) {
-            try {
-                InetAddress.getByName(it)
-            } catch (_: Throwable) {
-                null
-            }
+        dnsCache[host]?.let { return it }
+        if (dnsFailures.contains(host)) return null
+        return try {
+            InetAddress.getByName(host).also { dnsCache[host] = it }
+        } catch (_: Throwable) {
+            dnsFailures.add(host)
+            null
         }
     }
 
     private fun probeTcpPing(host: String, port: Int, timeoutMs: Int): Long {
         val inetAddr = resolveHostSafely(host) ?: return -1L
-        val started = System.currentTimeMillis()
+        val startedNs = System.nanoTime()
         var socket: Socket? = null
         return try {
             socket = Socket()
@@ -125,7 +129,7 @@ class CheckEngine {
             // Immediately reclaim file descriptors upon close, preventing TIME_WAIT exhaustion in kernel
             socket.setSoLinger(true, 0)
             socket.connect(InetSocketAddress(inetAddr, port), timeoutMs)
-            System.currentTimeMillis() - started
+            ((System.nanoTime() - startedNs) / 1_000_000L).coerceAtLeast(0L)
         } catch (_: Throwable) {
             -1L
         } finally {
@@ -147,11 +151,16 @@ class CheckEngine {
         DiagnosticLog.event("CHECK requested | engine=${engineType.title} mode=${mode.title} nodes=${items.size} minServices=$minServices requestedWorkers=$workers timeout=${timeoutSec}s")
         val previousJob = engineJob
         val previousEngine = activeEngineType
+        val pendingCleanup = cleanupJob
         stop()
+        val newCleanup = cleanupJob
         // Only wait for a previous Mihomo run: Xray's synchronous native probe can
         // take much longer than its UI timeout, but it does not own Mihomo's bridge.
         if (previousEngine == CheckerEngineType.MIHOMO) {
             previousJob?.join()
+            pendingCleanup?.join()
+            newCleanup?.join()
+            cleanupJob = null
             MihomoCoreManager.stopAndWait()
         }
         val myRun = runGeneration.incrementAndGet()
@@ -204,7 +213,7 @@ class CheckEngine {
         // Each Xray delay call owns a separate native core instance. Keep a small
         // bounded pool to avoid serializing all probes while protecting device RAM.
         // Mihomo URLTest uses a larger bounded pool.
-        val workerPoolSize = if (engineType == CheckerEngineType.MIHOMO) 8 else 4
+        val workerPoolSize = if (engineType == CheckerEngineType.MIHOMO) 8 else workers.coerceIn(4, 8)
         DiagnosticLog.event("CHECK started | engine=${engineType.title} targets=$total workers=$workerPoolSize batchSize=$MIHOMO_BATCH_SIZE")
 
         _stats.value = CheckerStats(
@@ -223,6 +232,7 @@ class CheckEngine {
         engineJob = launch {
             val listLock = Any()
             var lastUiUpdateMs = System.currentTimeMillis()
+            var lastStatsUpdateMs = System.currentTimeMillis()
 
             for (batchItems in targetItems.chunked(MIHOMO_BATCH_SIZE)) {
                 // Each batch uses exactly one selected engine. No cross-engine fallback.
@@ -274,7 +284,7 @@ class CheckEngine {
 
                         if (engineType == CheckerEngineType.XRAY) {
                             val configJson = XrayConfigBuilder.buildConfig(item.rawUri)
-                            val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(1000, 2000)
+                            val tcpTimeout = (timeoutSec * 1000).toInt().coerceIn(500, 6000)
     
                             if (configJson != null) {
                                 // TCP is only a fast pre-filter. UDP-based Hy2 must still reach the core test.
@@ -284,7 +294,7 @@ class CheckEngine {
                                 // Unreachable TCP endpoints cannot carry a TCP proxy session.
                                 // Do not bypass this filter for domains: dead domains were entering
                                 // expensive native HTTP probes. Hysteria2 is UDP-based and bypasses it.
-                                if (preTcp > 0 || isHy2) {
+                                if (preTcp >= 0 || isHy2) {
                                     // TCP is only a reachability pre-filter, not a proxy latency sample.
     
                                     // Reuse one Xray core for all service URLs on this node.
@@ -353,17 +363,20 @@ class CheckEngine {
                         val elapsedSec = max(0.1f, (now - startTime) / 1000f)
                         val rate = processed / elapsedSec
 
-                        // Throttled UI status updates
-                        _stats.value = CheckerStats(
-                            total = total,
-                            processed = processed,
-                            alive = aliveCounter.get(),
-                            dead = deadCounter.get(),
-                            ratePerSec = rate,
-                            isRunning = isRunningFlag.get(),
-                            isPaused = isPausedFlag.get(),
-                            currentBatch = "${engineType.title}: ${item.scheme.uppercase()} ${item.host}:${item.port}"
-                        )
+                        // Throttled UI status updates (max ~4 updates/sec)
+                        if (now - lastStatsUpdateMs >= 250 || processed == total) {
+                            lastStatsUpdateMs = now
+                            _stats.value = CheckerStats(
+                                total = total,
+                                processed = processed,
+                                alive = aliveCounter.get(),
+                                dead = deadCounter.get(),
+                                ratePerSec = rate,
+                                isRunning = isRunningFlag.get(),
+                                isPaused = isPausedFlag.get(),
+                                currentBatch = "${engineType.title}: ${item.scheme.uppercase()} ${item.host}:${item.port}"
+                            )
+                        }
 
                         // Throttled results list emission:
                         // Внимание: НЕ выполняем дорогостоящий UriParser.rename на всём списке в цикле!

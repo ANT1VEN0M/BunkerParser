@@ -1,5 +1,7 @@
 package com.bunker.parser.ui.components
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,15 +16,24 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,6 +50,7 @@ import com.bunker.parser.ui.theme.NeonRed
 import com.bunker.parser.ui.theme.TextMuted
 import com.bunker.parser.ui.theme.TextPrimary
 import com.bunker.parser.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
 
 @Composable
 fun ConfigCard(
@@ -47,20 +59,44 @@ fun ConfigCard(
     onCopy: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var copied by remember(result) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1200)
+            copied = false
+        }
+    }
+
     val pingColor = when {
+        result.speedMs <= 0 -> TextMuted
         result.speedMs < 250 -> NeonGreen
         result.speedMs < 500 -> NeonAmber
         else -> NeonRed
     }
+    val qualityColor = when {
+        result.qualityScore >= 85 -> NeonGreen
+        result.qualityScore >= 65 -> NeonCyan
+        result.qualityScore >= 40 -> NeonAmber
+        else -> NeonRed
+    }
+    val qualityFraction by animateFloatAsState(
+        targetValue = (result.qualityScore.coerceIn(0, 100) / 100f),
+        animationSpec = tween(420),
+        label = "quality-fraction"
+    )
 
     val displayCountry = if (result.countryName.isNotBlank()) "${result.flag} ${result.countryName}".trim() else "Планета 🌐"
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(Color(0xFF141414))
-            .border(1.dp, Color(0xFF262626), RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color(0xFF161616), BunkerSurface)
+                )
+            )
+            .border(1.dp, BunkerCardBorder, RoundedCornerShape(12.dp))
             .padding(12.dp)
     ) {
         Column {
@@ -100,13 +136,20 @@ fun ConfigCard(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     IconButton(
-                        onClick = { onCopy(result.finalUri.ifEmpty { result.item.rawUri }) },
-                        modifier = Modifier.size(32.dp)
+                        onClick = {
+                            onCopy(result.finalUri.ifEmpty { result.item.rawUri })
+                            copied = true
+                        },
+                        modifier = Modifier
+                            .size(32.dp)
+                            .semantics {
+                                contentDescription = if (copied) "Скопировано" else "Копировать конфигурацию"
+                            }
                     ) {
                         Icon(
-                            imageVector = Icons.Default.ContentCopy,
-                            contentDescription = "Copy",
-                            tint = TextSecondary,
+                            imageVector = if (copied) Icons.Default.Check else Icons.Default.ContentCopy,
+                            contentDescription = null,
+                            tint = if (copied) NeonGreen else TextSecondary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -133,7 +176,7 @@ fun ConfigCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "ОЦЕНКА ПО РЕЗУЛЬТАТАМ ПРОВЕРКИ",
                         color = TextMuted,
@@ -143,12 +186,7 @@ fun ConfigCard(
                     )
                     Text(
                         text = result.qualityLabel,
-                        color = when {
-                            result.qualityScore >= 85 -> NeonGreen
-                            result.qualityScore >= 65 -> NeonCyan
-                            result.qualityScore >= 40 -> NeonAmber
-                            else -> NeonRed
-                        },
+                        color = qualityColor,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold
                     )
@@ -157,7 +195,7 @@ fun ConfigCard(
                     modifier = Modifier
                         .clip(RoundedCornerShape(7.dp))
                         .background(Color(0xFF202020))
-                        .border(1.dp, Color(0xFF3A3A3A), RoundedCornerShape(7.dp))
+                        .border(1.dp, qualityColor.copy(alpha = 0.45f), RoundedCornerShape(7.dp))
                         .padding(horizontal = 10.dp, vertical = 5.dp)
                 ) {
                     Text(
@@ -168,6 +206,26 @@ fun ConfigCard(
                         fontFamily = FontFamily.Monospace
                     )
                 }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(Color(0xFF222222))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction = qualityFraction)
+                        .height(4.dp)
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(qualityColor.copy(alpha = 0.55f), qualityColor)
+                            )
+                        )
+                )
             }
 
             Spacer(modifier = Modifier.height(10.dp))

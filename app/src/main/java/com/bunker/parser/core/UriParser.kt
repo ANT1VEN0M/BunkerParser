@@ -130,7 +130,7 @@ object UriParser {
             val hostAndPort = userInfoAndRest.substringBefore("?").substringBefore("/")
 
             val (host, port) = extractHostAndPort(hostAndPort, defaultPort = 443)
-            if (host.isEmpty() || port <= 0) return null
+            if (host.isEmpty() || port !in 1..65535) return null
 
             val remark = if (frag.isNotEmpty()) try { URLDecoder.decode(frag, "UTF-8") } catch (_: Exception) { frag } else ""
             CheckItem(
@@ -150,15 +150,16 @@ object UriParser {
 
     private fun parseVmessUri(lineNo: Int, raw: String): CheckItem? {
         return try {
-            val b64 = raw.substringAfter("://").trim()
+            val b64 = raw.substringAfter("://").substringBefore("#").trim()
             val decoded = decodeBase64Safe(b64) ?: return null
             val obj = gson.fromJson(decoded, JsonObject::class.java) ?: return null
 
             val host = obj.get("add")?.asString?.trim().orEmpty()
-            val port = obj.get("port")?.asString?.toIntOrNull() ?: 443
+            val port = obj.get("port")?.asString?.trim()?.toIntOrNull() ?: 443
+            val id = obj.get("id")?.asString?.trim().orEmpty()
             val ps = obj.get("ps")?.asString.orEmpty()
 
-            if (host.isEmpty()) return null
+            if (host.isEmpty() || id.isEmpty() || port !in 1..65535) return null
 
             CheckItem(
                 seq = lineNo,
@@ -167,7 +168,7 @@ object UriParser {
                 scheme = "vmess",
                 host = host,
                 port = port,
-                baseUri = raw,
+                baseUri = raw.substringBefore("#"),
                 origRemark = ps
             )
         } catch (_: Exception) {
@@ -200,7 +201,7 @@ object UriParser {
                 }
             }
 
-            if (host.isEmpty()) return null
+            if (host.isEmpty() || port !in 1..65535) return null
             CheckItem(
                 seq = lineNo,
                 lineNo = lineNo,
@@ -219,7 +220,7 @@ object UriParser {
     fun rename(item: CheckItem, newRemark: String): String {
         return if (item.scheme == "vmess") {
             try {
-                val b64 = item.baseUri.substringAfter("://").trim()
+                val b64 = item.baseUri.substringAfter("://").substringBefore("#").trim()
                 val decoded = decodeBase64Safe(b64) ?: return item.rawUri
                 val obj = gson.fromJson(decoded, JsonObject::class.java) ?: return item.rawUri
                 obj.addProperty("ps", newRemark)
@@ -273,19 +274,24 @@ object UriParser {
 
     private fun extractHostAndPort(hostPortStr: String, defaultPort: Int): Pair<String, Int> {
         val trimmed = hostPortStr.trim()
-        return if (trimmed.startsWith("[")) {
+        if (trimmed.startsWith("[")) {
             val closeIdx = trimmed.indexOf("]")
-            val host = trimmed.substring(1, closeIdx)
-            val rest = trimmed.substring(closeIdx + 1)
-            val port = rest.substringAfter(":", "").toIntOrNull() ?: defaultPort
-            host to port
-        } else if (trimmed.contains(":")) {
+            if (closeIdx > 1) {
+                val host = trimmed.substring(1, closeIdx)
+                val rest = trimmed.substring(closeIdx + 1)
+                val port = rest.substringAfter(":", "").toIntOrNull() ?: defaultPort
+                return host to port
+            }
+            return trimmed.removePrefix("[") to defaultPort
+        }
+        val colonCount = trimmed.count { it == ':' }
+        if (colonCount == 1) {
             val host = trimmed.substringBeforeLast(":")
             val port = trimmed.substringAfterLast(":").toIntOrNull() ?: defaultPort
-            host to port
-        } else {
-            trimmed to defaultPort
+            return host to port
         }
+        // No port, or unbracketed IPv6 literal.
+        return trimmed to defaultPort
     }
 
     private fun decodeBase64Safe(input: String): String? {

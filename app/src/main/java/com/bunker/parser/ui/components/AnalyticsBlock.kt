@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -76,14 +78,19 @@ fun AnalyticsBlock(
         counts.toList().sortedByDescending { it.second }
     }
 
+    val isBsMode = remember(results) {
+        results.any { cr -> cr.tags.any { it in listOf("YA", "VK", "INTL") } }
+    }
+    val activeServices = if (isBsMode) listOf("YA", "VK", "TG", "INTL") else listOf("YT", "TG", "GPT", "GEM")
+
     // Service Tiers (4/4, 3/4, 2/4, 1/4)
-    val serviceTiers = remember(results) {
+    val serviceTiers = remember(results, isBsMode) {
         var count4 = 0
         var count3 = 0
         var count2 = 0
         var count1 = 0
         results.forEach { cr ->
-            val realServices = cr.tags.filter { it in listOf("YT", "TG", "GPT", "GEM") }
+            val realServices = cr.tags.filter { it in activeServices }
             when (realServices.size) {
                 4 -> count4++
                 3 -> count3++
@@ -93,7 +100,7 @@ fun AnalyticsBlock(
             }
         }
         listOf(
-            Triple("4/4 (YT×TG×GPT×GEM)", count4, Color(0xFFEF4444)),
+            Triple("4/4 (${activeServices.joinToString("×")})", count4, Color(0xFFEF4444)),
             Triple("3 сервиса (Трио)", count3, Color.White),
             Triple("2 сервиса (Связки)", count2, Color(0xFFD4D4D4)),
             Triple("1 сервис", count1, Color(0xFF737373))
@@ -101,23 +108,10 @@ fun AnalyticsBlock(
     }
 
     // Service Reach (individual service counts)
-    val serviceReach = remember(results) {
-        var yt = 0
-        var tg = 0
-        var gpt = 0
-        var gem = 0
-        results.forEach { cr ->
-            if (cr.tags.contains("YT")) yt++
-            if (cr.tags.contains("TG")) tg++
-            if (cr.tags.contains("GPT")) gpt++
-            if (cr.tags.contains("GEM")) gem++
-        }
-        listOf(
-            "YT" to yt,
-            "TG" to tg,
-            "GPT" to gpt,
-            "GEM" to gem
-        ).filter { it.second > 0 }
+    val serviceReach = remember(results, isBsMode) {
+        activeServices.map { service ->
+            service to results.count { cr -> cr.tags.contains(service) }
+        }.filter { it.second > 0 }
     }
 
     Box(
@@ -198,17 +192,36 @@ fun AnalyticsBlock(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 protocolStats.forEach { (proto, count) ->
-                    val color = when (proto) {
-                        "VLESS" -> Color(0xFFEF4444)
-                        "VMESS" -> Color.White
-                        "TROJAN" -> Color(0xFFD4D4D4)
-                        "SS", "SHADOWSOCKS" -> Color(0xFF22C55E)
-                        "HYSTERIA2", "HY2" -> Color(0xFFFF3344)
-                        else -> TextPrimary
-                    }
-                    ProtocolChip(proto = proto, count = count, color = color)
+                    ProtocolChip(proto = proto, count = count, color = protocolColor(proto))
                 }
             }
+            val protocolTotal = protocolStats.sumOf { it.second }.coerceAtLeast(1)
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(BunkerSurfaceVariant)
+            ) {
+                protocolStats.forEach { (proto, count) ->
+                    Box(
+                        modifier = Modifier
+                            .weight(count.toFloat())
+                            .fillMaxHeight()
+                            .background(protocolColor(proto).copy(alpha = 0.85f))
+                    )
+                }
+            }
+            Text(
+                text = "Доля протоколов: " + protocolStats.joinToString(" · ") { (proto, count) ->
+                    "$proto ${count * 100 / protocolTotal}%"
+                },
+                color = TextMuted,
+                fontSize = 9.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.padding(top = 5.dp)
+            )
 
             HorizontalDivider(
                 color = Color(0xFF262626),
@@ -232,8 +245,66 @@ fun AnalyticsBlock(
                     CountryChip(label = label, count = count)
                 }
             }
+            val countryTotal = countryStats.sumOf { it.second }.coerceAtLeast(1)
+            val topCountries = countryStats.take(5)
+            if (topCountries.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                topCountries.forEach { (label, count) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            color = TextSecondary,
+                            fontSize = 10.sp,
+                            maxLines = 1,
+                            modifier = Modifier.width(128.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(BunkerSurfaceVariant)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(fraction = count.toFloat() / countryTotal.toFloat())
+                                    .fillMaxHeight()
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(Color(0xFFDC2626), Color(0xFFEF4444))
+                                        )
+                                    )
+                            )
+                        }
+                        Text(
+                            text = "$count",
+                            color = TextPrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .width(34.dp)
+                                .padding(start = 6.dp)
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+private fun protocolColor(proto: String): Color = when (proto) {
+    "VLESS" -> Color(0xFFEF4444)
+    "VMESS" -> Color.White
+    "TROJAN" -> Color(0xFFD4D4D4)
+    "SS", "SHADOWSOCKS" -> Color(0xFF22C55E)
+    "HYSTERIA2", "HY2" -> Color(0xFFFF3344)
+    else -> TextPrimary
 }
 
 @Composable

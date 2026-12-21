@@ -16,6 +16,9 @@ object GeoIpManager {
         .build()
 
     private val cache = ConcurrentHashMap<String, Pair<String, String>>()
+    private val NAME_TO_CC_ENTRIES: List<Pair<String, String>> by lazy {
+        NAME_TO_CC.entries.map { it.key to it.value }.sortedByDescending { it.first.length }
+    }
 
     val CC_RU: Map<String, String> = mapOf(
         "AD" to "Андорра",
@@ -374,7 +377,7 @@ object GeoIpManager {
 
         // 2. Check full names & aliases
         val lower = remark.lowercase()
-        for ((name, code) in NAME_TO_CC) {
+        for ((name, code) in NAME_TO_CC_ENTRIES) {
             if (lower.contains(name)) return code
         }
 
@@ -450,21 +453,6 @@ object GeoIpManager {
             }
         } catch (_: Exception) {}
 
-        // 3. Try http://ip-api.com/line/$ip?fields=countryCode
-        try {
-            val req = Request.Builder()
-                .url("http://ip-api.com/line/$ip?fields=countryCode")
-                .header("User-Agent", "Mozilla/5.0 BunkerParser/1.1")
-                .build()
-            client.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val code = resp.body?.string()?.trim()?.uppercase().orEmpty()
-                    if (code.length == 2 && CC_RU.containsKey(code)) {
-                        return code
-                    }
-                }
-            }
-        } catch (_: Exception) {}
 
         return null
     }
@@ -520,7 +508,6 @@ object GeoIpManager {
         }
 
         val fallback = "" to "Планета 🌐"
-        cache[host] = fallback
         return@withContext fallback
     }
 

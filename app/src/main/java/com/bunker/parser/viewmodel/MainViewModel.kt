@@ -30,14 +30,19 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+
+private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
+private const val MAX_BACKGROUND_BYTES = 10 * 1024 * 1024
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -151,21 +156,57 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } catch (_: Exception) {}
     }
 
+    private fun readLimitedText(input: InputStream, maxBytes: Int): String {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > maxBytes) {
+                throw IllegalStateException("Данные превышают лимит ${maxBytes / (1024 * 1024)} МБ")
+            }
+            output.write(buffer, 0, count)
+        }
+        return String(output.toByteArray(), Charsets.UTF_8)
+    }
+
     fun setCustomBackground(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
+            val context = getApplication<Application>()
+            val bgFile = File(context.filesDir, "custom_background.jpg")
+            val tempFile = File(context.filesDir, "custom_background.jpg.tmp")
             try {
-                val context = getApplication<Application>()
-                val bgFile = File(context.filesDir, "custom_background.jpg")
-                context.contentResolver.openInputStream(uri)?.use { input ->
-                    FileOutputStream(bgFile).use { output ->
-                        input.copyTo(output)
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw IllegalStateException("Не удалось открыть файл")
+                input.use { stream ->
+                    FileOutputStream(tempFile).use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        var total = 0
+                        while (true) {
+                            val count = stream.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > MAX_BACKGROUND_BYTES) {
+                                throw IllegalStateException("Файл фона слишком большой (макс. 10 МБ)")
+                            }
+                            output.write(buffer, 0, count)
+                        }
                     }
                 }
-                if (bgFile.exists() && bgFile.length() > 0) {
-                    _customBgPath.value = bgFile.absolutePath
-                    _uiEvents.emit("Фон приложения обновлен 🖼️")
+                if (tempFile.length() <= 0) {
+                    throw IllegalStateException("Пустой файл фона")
                 }
+                if (bgFile.exists()) bgFile.delete()
+                if (!tempFile.renameTo(bgFile)) {
+                    tempFile.copyTo(bgFile, overwrite = true)
+                    tempFile.delete()
+                }
+                _customBgPath.value = bgFile.absolutePath
+                _uiEvents.emit("Фон приложения обновлен 🖼️")
             } catch (e: Exception) {
+                tempFile.delete()
                 _uiEvents.emit("Ошибка установки фона: ${e.message}")
             }
         }
@@ -242,7 +283,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             try {
                 val context = getApplication<Application>()
                 val content = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.bufferedReader().readText()
+                    readLimitedText(stream, MAX_IMPORT_BYTES)
                 } ?: ""
                 val statsResult = UriParser.extractWithStats(content, deduplicate = true)
                 if (statsResult.items.isEmpty()) {
@@ -292,7 +333,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         _uiEvents.emit("Ошибка сети: код ${response.code}")
                         return@use
                     }
-                    val body = response.body?.string().orEmpty()
+                    val body = response.body?.byteStream()?.use { readLimitedText(it, MAX_IMPORT_BYTES) }.orEmpty()
                     if (body.isBlank()) {
                         _uiEvents.emit("Ошибка: пустой ответ от сервера")
                         return@use
@@ -328,6 +369,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .build()
 
                 var body = ""
+                var statsResult: com.bunker.parser.core.ExtractionResult? = null
                 // Try primary jsDelivr CDN, then GitHub Pages mirror
                 for (targetUrl in listOf(feed.url, feed.mirrorUrl)) {
                     try {
@@ -339,36 +381,42 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
                         client.newCall(request).execute().use { response ->
                             if (response.isSuccessful) {
-                                val text = response.body?.string().orEmpty()
+                                val text = response.body?.byteStream()
+                                    ?.use { readLimitedText(it, MAX_IMPORT_BYTES) }
+                                    .orEmpty()
                                 if (text.isNotBlank()) {
                                     body = text
+                                    // Some public GitHub feeds publish URI query separators HTML-escaped.
+                                    val parsed = UriParser.extractWithStats(text.replace("&amp;", "&"), deduplicate = true)
+                                    if (parsed.items.isNotEmpty()) {
+                                        statsResult = parsed
+                                    }
                                 }
                             }
                         }
-                        if (body.isNotBlank()) break
+                        if (statsResult != null) break
                     } catch (_: Exception) {
                         // continue to mirror
                     }
                 }
 
-                if (body.isBlank()) {
+                if (body.isBlank() && statsResult == null) {
                     _uiEvents.emit("❌ Не удалось загрузить [${feed.title}] из облака")
                     return@launch
                 }
 
-                // Some public GitHub feeds publish URI query separators HTML-escaped.
-                val normalizedBody = body.replace("&amp;", "&")
-                val statsResult = UriParser.extractWithStats(normalizedBody, deduplicate = true)
-                if (statsResult.items.isEmpty()) {
+                val parsedResult = statsResult
+                if (parsedResult == null || parsedResult.items.isEmpty()) {
                     DiagnosticLog.event("IMPORT rejected | source=cloud:${feed.title} | parsed=0 | previous list preserved")
                     _uiEvents.emit("В источнике ${feed.title} не найдено поддерживаемых конфигов — предыдущий список сохранён")
                     return@launch
                 }
-                _parsedItems.value = statsResult.items
-                if (statsResult.duplicatesRemoved > 0) {
-                    _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResult.items.size} нод (удалено ${statsResult.duplicatesRemoved} дублей)")
+                val statsResultResolved = parsedResult
+                _parsedItems.value = statsResultResolved.items
+                if (statsResultResolved.duplicatesRemoved > 0) {
+                    _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResultResolved.items.size} нод (удалено ${statsResultResolved.duplicatesRemoved} дублей)")
                 } else {
-                    _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResult.items.size} конфигов загружено")
+                    _uiEvents.emit("☁️ Облако [${feed.title}]: ${statsResultResolved.items.size} конфигов загружено")
                 }
             } catch (e: Exception) {
                 _uiEvents.emit("Ошибка облака: ${e.localizedMessage ?: e.message}")
@@ -379,7 +427,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun loadFromClipboard() {
         val context = getApplication<Application>()
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        val item = clipboard?.primaryClip?.getItemAt(0)?.text?.toString() ?: ""
+        val clip = clipboard?.primaryClip
+        val item = if (clip != null && clip.itemCount > 0) {
+            clip.getItemAt(0).coerceToText(context)?.toString().orEmpty()
+        } else ""
         if (item.isNotBlank()) {
             loadFromText(item)
         } else {
@@ -487,32 +538,47 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             try {
-                val context = getApplication<Application>()
-                val saved = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val contentValues = ContentValues().apply {
-                        put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-                        put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
-                        put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
-                    }
-                    val resolver = context.contentResolver
-                    val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
-                    uri?.let {
-                        resolver.openOutputStream(it)?.use { stream ->
-                            stream.write(exportText.toByteArray(Charsets.UTF_8))
+                val savedLocation = withContext(Dispatchers.IO) {
+                    val context = getApplication<Application>()
+                    val bytes = exportText.toByteArray(Charsets.UTF_8)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        val contentValues = ContentValues().apply {
+                            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
+                            put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                         }
-                        true
-                    } ?: false
-                } else {
-                    val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-                    val targetFile = File(downloadsDir, fileName)
-                    FileOutputStream(targetFile).use { stream ->
-                        stream.write(exportText.toByteArray(Charsets.UTF_8))
+                        val resolver = context.contentResolver
+                        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, contentValues)
+                            ?: return@withContext null
+                        try {
+                            val stream = resolver.openOutputStream(uri)
+                                ?: error("Не удалось открыть поток записи")
+                            stream.use { it.write(bytes) }
+                            "Downloads/$fileName"
+                        } catch (e: Exception) {
+                            runCatching { resolver.delete(uri, null, null) }
+                            throw e
+                        }
+                    } else {
+                        val downloadsDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                        try {
+                            if (!downloadsDir.exists()) downloadsDir.mkdirs()
+                            val targetFile = File(downloadsDir, fileName)
+                            FileOutputStream(targetFile).use { it.write(bytes) }
+                            "Downloads/$fileName"
+                        } catch (_: SecurityException) {
+                            val fallbackDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                                ?: context.filesDir
+                            if (!fallbackDir.exists()) fallbackDir.mkdirs()
+                            val fallbackFile = File(fallbackDir, fileName)
+                            FileOutputStream(fallbackFile).use { it.write(bytes) }
+                            fallbackFile.absolutePath
+                        }
                     }
-                    true
                 }
 
-                if (saved) {
-                    _uiEvents.emit("Успешно сохранено: Downloads/$fileName")
+                if (savedLocation != null) {
+                    _uiEvents.emit("Успешно сохранено: $savedLocation")
                 } else {
                     _uiEvents.emit("Не удалось записать файл")
                 }
@@ -562,6 +628,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 ParseMode.CS -> "gold.txt"
             }
         }
+        val repoPattern = Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+        val branchPattern = Regex("^[A-Za-z0-9._/-]+$")
+        val filePattern = Regex("^[A-Za-z0-9._-]+$")
+        if (!repoPattern.matches(cleanRepo) || cleanRepo.contains("..")) {
+            viewModelScope.launch { _uiEvents.emit("❌ Неверный формат репозитория (нужно owner/repo)") }
+            return
+        }
+        if (!branchPattern.matches(cleanBranch) || cleanBranch.contains("..") || cleanBranch.startsWith("/") || cleanBranch.endsWith("/")) {
+            viewModelScope.launch { _uiEvents.emit("❌ Неверное имя ветки") }
+            return
+        }
+        if (!filePattern.matches(cleanFile) || cleanFile.contains("..")) {
+            viewModelScope.launch { _uiEvents.emit("❌ Неверное имя файла (без папок и ..)") }
+            return
+        }
 
         val context = getApplication<Application>()
         val prefs = context.getSharedPreferences("bunker_parser_prefs", Context.MODE_PRIVATE)
@@ -590,11 +671,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val rawPath = "sub/$cleanFile"
                 val rawSuccess = pushFileToGithub(client, trimmedToken, cleanRepo, cleanBranch, rawPath, exportText, commitMessage)
 
-                // 2. Commit base64 .txt file (sub/${cleanFile.replace(".txt", "_b64.txt")})
-                val b64FileName = cleanFile.replace(".txt", "_b64.txt")
+                // 2. Commit base64 .txt file (sub/${baseName}_b64.txt)
+                val baseName = cleanFile.removeSuffix(".txt")
+                val b64FileName = "${baseName}_b64.txt"
                 val b64Path = "sub/$b64FileName"
-                val b64Content = android.util.Base64.encodeToString(exportText.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
-                val b64Success = pushFileToGithub(client, trimmedToken, cleanRepo, cleanBranch, b64Path, b64Content, "$commitMessage (Base64)")
+                val b64Success = if (b64Path == rawPath) {
+                    false
+                } else {
+                    val b64Content = android.util.Base64.encodeToString(exportText.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+                    pushFileToGithub(
+                        client, trimmedToken, cleanRepo, cleanBranch, b64Path, b64Content,
+                        "$commitMessage (Base64)", alreadyBase64 = true
+                    )
+                }
 
                 if (rawSuccess && b64Success) {
                     _isCommitDialogVisible.value = false
@@ -620,7 +709,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         branch: String,
         path: String,
         fileContent: String,
-        commitMessage: String
+        commitMessage: String,
+        alreadyBase64: Boolean = false
     ): Boolean {
         val apiUrl = "https://api.github.com/repos/$repo/contents/$path?ref=$branch"
 
@@ -638,14 +728,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             client.newCall(getRequest).execute().use { response ->
                 if (response.isSuccessful) {
                     val body = response.body?.string().orEmpty()
-                    val json = com.google.gson.JsonParser.parseString(body).asJsonObject
-                    sha = json.get("sha")?.asString
+                    sha = runCatching {
+                        com.google.gson.JsonParser.parseString(body).asJsonObject.get("sha")?.asString
+                    }.getOrNull()
+                } else if (response.code != 404) {
+                    return false
                 }
             }
-        } catch (_: Exception) {}
+        } catch (_: Exception) {
+            return false
+        }
 
         val putUrl = "https://api.github.com/repos/$repo/contents/$path"
-        val contentBase64 = android.util.Base64.encodeToString(fileContent.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        val contentBase64 = if (alreadyBase64) {
+            fileContent
+        } else {
+            android.util.Base64.encodeToString(fileContent.toByteArray(Charsets.UTF_8), android.util.Base64.NO_WRAP)
+        }
 
         val payload = com.google.gson.JsonObject().apply {
             addProperty("message", commitMessage)

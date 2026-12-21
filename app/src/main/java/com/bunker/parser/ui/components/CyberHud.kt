@@ -2,6 +2,7 @@ package com.bunker.parser.ui.components
 
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -28,7 +29,6 @@ import androidx.compose.material.icons.filled.DataUsage
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,19 +39,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bunker.parser.model.CheckerStats
 import com.bunker.parser.ui.theme.BunkerCardBorder
+import com.bunker.parser.ui.theme.BunkerDanger
 import com.bunker.parser.ui.theme.BunkerSurface
-import com.bunker.parser.ui.theme.BunkerSurfaceVariant
-import com.bunker.parser.ui.theme.NeonAmber
-import com.bunker.parser.ui.theme.NeonCyan
-import com.bunker.parser.ui.theme.NeonGreen
-import com.bunker.parser.ui.theme.NeonPurple
-import com.bunker.parser.ui.theme.NeonRed
+import com.bunker.parser.ui.theme.BunkerSurfaceElevated
+import com.bunker.parser.ui.theme.BunkerSuccess
+import com.bunker.parser.ui.theme.BunkerWarning
+import com.bunker.parser.ui.theme.RedPrimary
 import com.bunker.parser.ui.theme.TextMuted
 import com.bunker.parser.ui.theme.TextPrimary
 import com.bunker.parser.ui.theme.TextSecondary
@@ -73,24 +76,40 @@ fun CyberHud(
     )
 
     val (statusText, statusColor) = when {
-        stats.isPaused -> "ПАУЗА" to Color(0xFFF59E0B)
-        stats.isRunning -> "СКАНИРОВАНИЕ" to Color(0xFFEF4444)
-        stats.total > 0 && stats.processed >= stats.total -> "ЗАВЕРШЕНО" to Color(0xFF22C55E)
-        stats.total > 0 && !stats.isRunning -> "ОСТАНОВЛЕНО" to Color(0xFFF59E0B)
-        else -> "ГОТОВ К РАБОТЕ" to Color(0xFFEF4444)
+        stats.isPaused -> "ПАУЗА" to BunkerWarning
+        stats.isRunning -> "СКАНИРОВАНИЕ" to BunkerDanger
+        stats.total > 0 && stats.processed >= stats.total -> "ЗАВЕРШЕНО" to BunkerSuccess
+        stats.total > 0 && !stats.isRunning -> "ОСТАНОВЛЕНО" to BunkerWarning
+        else -> "ГОТОВ К РАБОТЕ" to RedPrimary
     }
 
-    val progressPercent = if (stats.total > 0) (stats.processed.toFloat() / stats.total.toFloat()).coerceIn(0f, 1f) else 0f
+    val progressPercent = if (stats.total > 0) {
+        (stats.processed.toFloat() / stats.total.toFloat()).coerceIn(0f, 1f)
+    } else 0f
+    val animatedProgress by animateFloatAsState(
+        targetValue = progressPercent,
+        animationSpec = tween(durationMillis = 420),
+        label = "hud-progress"
+    )
+    val remainingSeconds = if (stats.isRunning && stats.ratePerSec > 0.05f && stats.total > stats.processed) {
+        ((stats.total - stats.processed) / stats.ratePerSec).toLong().coerceAtLeast(1L)
+    } else null
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF141414))
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(BunkerSurfaceElevated, BunkerSurface)
+                )
+            )
             .border(
                 1.dp,
-                Color(0xFF282828),
-                RoundedCornerShape(12.dp)
+                Brush.verticalGradient(
+                    listOf(statusColor.copy(alpha = 0.55f), BunkerCardBorder)
+                ),
+                RoundedCornerShape(14.dp)
             )
             .padding(14.dp)
     ) {
@@ -123,7 +142,7 @@ fun CyberHud(
                     if (stats.isRunning && stats.ratePerSec > 0) {
                         Text(
                             text = String.format("%.1f nod/s", stats.ratePerSec),
-                            color = Color.White,
+                            color = TextPrimary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = FontFamily.Monospace,
@@ -141,7 +160,7 @@ fun CyberHud(
             }
 
             HorizontalDivider(
-                color = Color(0xFF282828),
+                color = BunkerCardBorder,
                 modifier = Modifier.padding(vertical = 10.dp)
             )
 
@@ -152,53 +171,57 @@ fun CyberHud(
             ) {
                 HudMetricWithIcon(
                     label = "ВСЕГО",
-                    value = if (stats.total > 0) "${stats.processed}" else "0",
+                    value = if (stats.total > 0) "${stats.total}" else "0",
                     icon = Icons.Default.Storage,
-                    iconColor = Color.White,
+                    iconColor = TextPrimary,
                     valueColor = TextPrimary
                 )
                 HudMetricWithIcon(
                     label = "ЖИВЫЕ",
                     value = stats.alive.toString(),
                     icon = Icons.Default.CheckCircle,
-                    iconColor = Color(0xFF22C55E),
+                    iconColor = BunkerSuccess,
                     valueColor = TextPrimary
                 )
                 HudMetricWithIcon(
                     label = "МЁРТВЫЕ",
                     value = stats.dead.toString(),
                     icon = Icons.Default.Cancel,
-                    iconColor = Color(0xFFEF4444),
+                    iconColor = BunkerDanger,
                     valueColor = TextPrimary
                 )
                 HudMetricWithIcon(
                     label = "ПРОГРЕСС",
-                    value = "${(progressPercent * 100).toInt()}%",
+                    value = "${(animatedProgress * 100).toInt()}%",
                     icon = Icons.Default.DataUsage,
-                    iconColor = Color(0xFFDC2626),
+                    iconColor = RedPrimary,
                     valueColor = TextPrimary
                 )
             }
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Sleek glowing progress slider with dot
+            // Sleek glowing progress slider with animated fill
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(6.dp)
                     .clip(RoundedCornerShape(3.dp))
                     .background(Color(0xFF222222))
+                    .semantics {
+                        contentDescription = "Прогресс проверки ${(progressPercent * 100).toInt()}%"
+                        progressBarRangeInfo = ProgressBarRangeInfo(progressPercent, 0f..1f)
+                    }
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(fraction = progressPercent)
+                        .fillMaxWidth(fraction = animatedProgress)
                         .height(6.dp)
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
                                     Color(0xFFDC2626),
-                                    Color(0xFFEF4444),
+                                    BunkerDanger,
                                     Color.White
                                 )
                             )
@@ -206,18 +229,42 @@ fun CyberHud(
                 )
             }
 
-            if (stats.currentBatch.isNotBlank()) {
+            if (stats.currentBatch.isNotBlank() || remainingSeconds != null) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = stats.currentBatch,
-                    color = TextMuted,
-                    fontSize = 10.sp,
-                    fontFamily = FontFamily.Monospace,
-                    maxLines = 1
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = stats.currentBatch,
+                        color = TextMuted,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (remainingSeconds != null) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "~${formatEta(remainingSeconds)}",
+                            color = TextSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
             }
         }
     }
+}
+
+private fun formatEta(seconds: Long): String {
+    val safe = seconds.coerceAtLeast(0L)
+    val minutes = safe / 60
+    val rest = safe % 60
+    return if (minutes > 0) "${minutes}м ${rest}с" else "${rest}с"
 }
 
 @Composable
