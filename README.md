@@ -178,6 +178,28 @@ GitHub Actions собирает отдельные APK под arm64-v8a, armeabi
 
 ---
 
+## Сборка из исходников
+
+Android: JDK 21, Android SDK (`platforms;android-37.0`, `build-tools;37.0.0`). Нативные AAR движков собираются скриптами `scripts/build-xray-aar.sh` и `scripts/build-mihomo-aar.sh` (в CI это делает workflow сборки релиза).
+
+```bash
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+Desktop (Go 1.22+, только стандартная библиотека):
+
+```bash
+cd desktop
+go test ./...
+go build -o bunkerparser-desktop .
+```
+
+## Лицензия
+
+Полноценного файла лицензии в репозитории пока нет — проект распространяется как есть; сторонние движки (Xray, Mihomo) поставляются внешними бинарниками и сохраняют свои лицензии. Дизайн интерфейса описан в [docs/DESIGN.md](docs/DESIGN.md).
+
+---
+
 ## ⚡ Взаимопиар и Реклама | Открыт к сотрудничеству
 - 🤝 **Взаимопиар:** условия обсуждаются индивидуально
 - 💰 **Прайс на рекламу в «Бункере Кота»:**

@@ -25,7 +25,7 @@ val BunkerDanger = Color(0xFFEF4444)
 // Crisp White & Monochrome Spectrum
 val TextPrimary = Color(0xFFFFFFFF)
 val TextSecondary = Color(0xFFD4D4D4)
-val TextMuted = Color(0xFF737373)
+val TextMuted = Color(0xFF8B8B94) // >=4.5:1 on bg and surface (WCAG AA)
 
 // Remapped aliases to maintain Black - White - Red aesthetic:
 val NeonPurple = RedPrimary

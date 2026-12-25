@@ -115,6 +115,12 @@ jobs:
           echo "BUNKER_PARSER_KEY_ALIAS=$BUNKER_PARSER_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "BUNKER_PARSER_KEY_PASSWORD=$BUNKER_PARSER_KEY_PASSWORD" >> "$GITHUB_ENV"
 
+      - name: Run unit tests
+        run: |
+          chmod +x gradlew
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ./gradlew :app:testDebugUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m"
+
       - name: Build installable signed preview
         run: |
           chmod +x gradlew

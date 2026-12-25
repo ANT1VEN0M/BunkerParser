@@ -945,7 +945,7 @@ fun MainScreen(
                         Spacer(modifier = Modifier.height(6.dp))
                         OutlinedButton(
                             onClick = { cloudExpanded = !cloudExpanded },
-                            modifier = Modifier.fillMaxWidth().height(32.dp),
+                            modifier = Modifier.fillMaxWidth().height(40.dp),
                             shape = RoundedCornerShape(8.dp),
                             contentPadding = PaddingValues(horizontal = 6.dp),
                             colors = ButtonDefaults.outlinedButtonColors(
@@ -1289,33 +1289,33 @@ fun MainScreen(
                             )
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("ПРОТОКОЛ", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("Протокол", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            FilterChipBox("ВСЕ", protocolFilter == "ALL") { protocolFilter = "ALL" }
+                            FilterChipBox("Все", protocolFilter == "ALL") { protocolFilter = "ALL" }
                             protocolOptions.forEach { proto ->
                                 FilterChipBox(proto.uppercase(), protocolFilter == proto) { protocolFilter = proto }
                             }
                         }
                         if (countryOptions.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text("СТРАНА", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Text("Страна", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                FilterChipBox("ВСЕ", countryFilter == "ALL") { countryFilter = "ALL" }
+                                FilterChipBox("Все", countryFilter == "ALL") { countryFilter = "ALL" }
                                 countryOptions.forEach { (code, label) ->
                                     FilterChipBox(label, countryFilter == code) { countryFilter = code }
                                 }
                             }
                         }
                         Spacer(modifier = Modifier.height(8.dp))
-                        Text("СОРТИРОВКА", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Text("Сортировка", color = TextMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Spacer(modifier = Modifier.height(4.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1677,7 +1677,7 @@ fun MainScreen(
                                         githubTargetFile = fName
                                         githubCommitMsg = "Update $fName via BunkerParser Android"
                                     },
-                                    modifier = Modifier.weight(1f).height(32.dp),
+                                    modifier = Modifier.weight(1f).height(40.dp),
                                     shape = RoundedCornerShape(6.dp),
                                     contentPadding = PaddingValues(0.dp),
                                     colors = ButtonDefaults.outlinedButtonColors(
@@ -1759,7 +1759,8 @@ private fun FilterChipBox(
             .background(if (selected) Color(0xFF2B0A0E) else Color(0xFF181818))
             .border(1.dp, if (selected) Color(0xFFDC2626) else Color(0xFF2C2C2C), RoundedCornerShape(7.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .heightIn(min = 36.dp)
+            .padding(horizontal = 9.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
