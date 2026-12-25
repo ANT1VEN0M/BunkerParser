@@ -324,7 +324,7 @@ object GeoIpManager {
     fun getFlagEmoji(cc: String?): String {
         if (cc.isNullOrBlank()) return "🌐"
         val upper = cc.trim().uppercase()
-        if (upper.length == 2 && upper.all { it in 'A'..'Z' }) {
+        if (upper.length == 2 && upper.all { it in 'A'..'Z' } && CC_RU.containsKey(upper)) {
             val first = Character.codePointAt(upper, 0) - 0x41 + 0x1F1E6
             val second = Character.codePointAt(upper, 1) - 0x41 + 0x1F1E6
             return String(Character.toChars(first)) + String(Character.toChars(second))
@@ -336,7 +336,11 @@ object GeoIpManager {
         val code = cc?.trim()?.uppercase().orEmpty()
         val name = getCountryName(code)
         val flag = getFlagEmoji(code)
-        return if (flag.isNotEmpty() && flag != "🌐") "$name $flag" else name
+        return when {
+            flag != "🌐" -> "$name $flag"
+            name.contains("🌐") -> name
+            else -> "$name 🌐"
+        }
     }
 
     /**
@@ -383,8 +387,7 @@ object GeoIpManager {
 
         // 3. Check bracketed or separated 2-letter codes: e.g. [DE], (NL), | RU |, -US-
         val regex = Regex("""(?:\b|[\(\[\{_\|\-])([A-Z]{2})(?:\b|[\)\]\}_\|\-])""")
-        val match = regex.find(remark.uppercase())
-        if (match != null) {
+        for (match in regex.findAll(remark.uppercase())) {
             val candidate = match.groupValues[1]
             if (CC_RU.containsKey(candidate) && candidate != "IP" && candidate != "TG" && candidate != "MS" && candidate != "OK" && candidate != "NO") {
                 return candidate

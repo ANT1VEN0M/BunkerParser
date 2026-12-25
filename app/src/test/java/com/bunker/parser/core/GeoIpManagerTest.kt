@@ -33,6 +33,7 @@ class GeoIpManagerTest {
     @Test
     fun extractsOnlyKnownSeparatedCountryCodesFromRemarks() {
         assertEquals("DE", GeoIpManager.extractCountryFromRemark("node [DE] Frankfurt"))
+        assertEquals("DE", GeoIpManager.extractCountryFromRemark("Node IP TG MS OK [DE] Frankfurt"))
         assertEquals("US", GeoIpManager.extractCountryFromRemark("proxy-US-04"))
         assertNull(GeoIpManager.extractCountryFromRemark("Node IP TG MS OK NO"))
     }
@@ -49,6 +50,9 @@ class GeoIpManagerTest {
     fun returnsStableFallbackForUnknownCountryCode() {
         assertEquals("ZZ", GeoIpManager.getCountryName("zz"))
         assertEquals("🌐", GeoIpManager.getFlagEmoji("unknown"))
-        assertTrue(GeoIpManager.getCountryWithFlag("zz").startsWith("ZZ"))
+        assertEquals("🌐", GeoIpManager.getFlagEmoji("zz"))
+        assertEquals("🌐", GeoIpManager.getFlagEmoji("EU"))
+        assertEquals("ZZ 🌐", GeoIpManager.getCountryWithFlag("zz"))
+        assertEquals("Планета 🌐", GeoIpManager.getCountryWithFlag(null))
     }
 }
