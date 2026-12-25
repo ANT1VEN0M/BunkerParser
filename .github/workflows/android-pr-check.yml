@@ -43,7 +43,7 @@ jobs:
           packages: "platforms;android-37.0 build-tools;37.0.0 platform-tools cmake;3.22.1"
       - name: Restore cached native AARs
         id: aar-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             app/libs/libv2ray.aar

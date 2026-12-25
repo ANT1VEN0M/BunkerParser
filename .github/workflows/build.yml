@@ -60,7 +60,7 @@ jobs:
 
     - name: Restore cached native AARs
       id: aar-cache
-      uses: actions/cache@v4
+      uses: actions/cache@v6
       with:
         path: |
           app/libs/libv2ray.aar
