@@ -383,8 +383,7 @@ object GeoIpManager {
 
         // 3. Check bracketed or separated 2-letter codes: e.g. [DE], (NL), | RU |, -US-
         val regex = Regex("""(?:\b|[\(\[\{_\|\-])([A-Z]{2})(?:\b|[\)\]\}_\|\-])""")
-        val match = regex.find(remark.uppercase())
-        if (match != null) {
+        for (match in regex.findAll(remark.uppercase())) {
             val candidate = match.groupValues[1]
             if (CC_RU.containsKey(candidate) && candidate != "IP" && candidate != "TG" && candidate != "MS" && candidate != "OK" && candidate != "NO") {
                 return candidate
