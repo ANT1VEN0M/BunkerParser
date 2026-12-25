@@ -336,7 +336,11 @@ object GeoIpManager {
         val code = cc?.trim()?.uppercase().orEmpty()
         val name = getCountryName(code)
         val flag = getFlagEmoji(code)
-        return if (flag.isNotEmpty() && flag != "🌐") "$name $flag" else name
+        return when {
+            flag != "🌐" -> "$name $flag"
+            name.contains("🌐") -> name
+            else -> "$name 🌐"
+        }
     }
 
     /**
