@@ -1,7 +1,6 @@
 package com.bunker.parser.core
 
 import android.content.Context
-import android.util.Base64
 import android.util.Log
 import com.bunker.parser.core.DiagnosticLog
 import com.bunker.parser.model.CheckItem
@@ -21,7 +20,6 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONObject
 import java.io.File
-import java.net.URLDecoder
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.resume
 
@@ -34,7 +32,7 @@ object MihomoCoreManager {
     private val nativeActionMutex = Mutex()
     // Mihomo supports concurrent delay actions for different proxy names. Keep this bounded
     // to avoid a 7k-node feed being tested serially while still protecting the native bridge.
-    private val testPermits = Semaphore(8)
+    private val testPermits = Semaphore(12)
 
     fun failureReason(): String = lastFailure.ifBlank { "причина не получена" }
 
@@ -219,7 +217,7 @@ object MihomoCoreManager {
         DiagnosticLog.event("MIHOMO listener stopped/reset")
     }
 
-    private fun quote(s: String): String = buildString {
+    internal fun quote(s: String): String = buildString {
         append('"')
         for (ch in s) {
             when (ch) {
@@ -234,152 +232,270 @@ object MihomoCoreManager {
         append('"')
     }
 
-    private fun decode(value: String): String =
-        try { URLDecoder.decode(value, "UTF-8") } catch (_: Exception) { value }
-
-    private fun params(uri: String): Map<String, String> = uri.substringAfter("?", "").substringBefore("#")
-        .split("&").mapNotNull { p ->
-            val k = p.substringBefore("=", "").lowercase()
-            if (k.isBlank()) null else k to decode(p.substringAfter("=", ""))
-        }.toMap()
-
-    private fun hp(value: String): Pair<String, Int> {
-        val a = value.substringBefore("?").substringBefore("/").trim()
-        if (a.startsWith("[")) {
-            val e = a.indexOf(']')
-            if (e > 1) {
-                val host = a.substring(1, e)
-                val rest = a.substring(e + 1)
-                val port = if (rest.startsWith(":")) rest.substring(1).toIntOrNull() ?: 443 else 443
-                return host to port
-            }
-            return "" to 443
-        }
-        val colonCount = a.count { it == ':' }
-        if (colonCount == 1) {
-            val port = a.substringAfterLast(":").toIntOrNull() ?: 443
-            return a.substringBeforeLast(":") to port
-        }
-        return a to 443
+    private fun line(y: StringBuilder, indent: Int, key: String, value: String) {
+        y.append(" ".repeat(indent)).append(key).append(": ").append(quote(value)).append('\n')
     }
 
-    private fun buildProxy(item: CheckItem, name: String): String? {
-        val uri = item.rawUri.substringBefore("#")
-        val s = item.scheme.lowercase()
-        val y = StringBuilder("  - name: ").appendLine(quote(name))
-        when (s) {
-            "vmess" -> {
-                val b = uri.substringAfter("://").replace('-', '+').replace('_', '/')
-                val decoded = try { String(Base64.decode(b + "=".repeat((4 - b.length % 4) % 4), Base64.DEFAULT)) } catch (_: Exception) { return null }
-                val j = try { JSONObject(decoded) } catch (_: Exception) { return null }
-                val host = j.optString("add").trim()
-                val port = j.opt("port")?.toString()?.trim()?.toIntOrNull() ?: 443
-                val uuid = j.optString("id").trim()
-                if (host.isBlank() || uuid.isBlank() || port !in 1..65535) return null
-                val network = j.optString("net", "tcp").lowercase()
-                val tlsMode = j.optString("tls", "").lowercase()
-                val wsHost = j.optString("host", "").trim()
-                val wsPath = j.optString("path", "/").ifBlank { "/" }
-                y.appendLine("    type: vmess")
-                y.appendLine("    server: " + quote(host))
-                y.appendLine("    port: $port")
-                y.appendLine("    uuid: " + quote(uuid))
-                y.appendLine("    alterId: " + (j.opt("aid")?.toString()?.toIntOrNull() ?: 0))
-                y.appendLine("    cipher: " + quote(j.optString("scy", "auto").ifBlank { "auto" }))
-                y.appendLine("    network: " + quote(network.ifBlank { "tcp" }))
-                if (tlsMode == "tls" || tlsMode == "1") {
-                    y.appendLine("    tls: true")
-                    y.appendLine("    servername: " + quote(j.optString("sni", "").ifBlank { wsHost.ifBlank { host } }))
+    private fun lineBool(y: StringBuilder, indent: Int, key: String, value: Boolean) {
+        y.append(" ".repeat(indent)).append(key).append(": ").append(if (value) "true" else "false").append('\n')
+    }
+
+    private fun lineInt(y: StringBuilder, indent: Int, key: String, value: Int) {
+        y.append(" ".repeat(indent)).append(key).append(": ").append(value).append('\n')
+    }
+
+    private fun lineList(y: StringBuilder, indent: Int, key: String, values: String) {
+        val items = values.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (items.isEmpty()) return
+        y.append(" ".repeat(indent)).append(key).append(":\n")
+        items.forEach { item ->
+            y.append(" ".repeat(indent + 2)).append("- ").append(quote(item)).append('\n')
+        }
+    }
+
+    private fun lineListItem(y: StringBuilder, indent: Int, value: String) {
+        y.append(" ".repeat(indent)).append("- ").append(quote(value)).append('\n')
+    }
+
+    private fun lineMap(y: StringBuilder, indent: Int, key: String, values: List<Pair<String, String>>) {
+        if (values.isEmpty()) return
+        y.append(" ".repeat(indent)).append(key).append(":\n")
+        values.forEach { (k, v) -> line(y, indent + 2, k, v) }
+    }
+
+    private fun wsOptions(y: StringBuilder, spec: ProxySpec) {
+        y.append("    ws-opts:\n")
+        line(y, 6, "path", spec.path.ifBlank { "/" })
+        val host = spec.hostHeader.ifBlank { spec.sni }
+        if (host.isNotBlank()) {
+            y.append("      headers:\n")
+            line(y, 8, "Host", host)
+        }
+        if (spec.network == "httpupgrade") lineBool(y, 6, "v2ray-http-upgrade", true)
+    }
+
+    private fun alpnList(y: StringBuilder, spec: ProxySpec) {
+        if (spec.alpn.isNotBlank()) lineList(y, 4, "alpn", spec.alpn)
+    }
+
+    private fun speedValue(raw: String, default: String): String {
+        val value = raw.trim().ifBlank { return default }
+        return if (value.any { it.isLetter() }) value else "$value Mbps"
+    }
+
+    internal fun buildProxy(item: CheckItem, name: String): String? {
+        val spec = ProtocolUtils.parseProxySpec(item.rawUri) ?: return null
+        return buildProxy(spec, name)
+    }
+
+    internal fun buildProxy(spec: ProxySpec, name: String): String? {
+        if (spec.host.isBlank() || spec.port !in 1..65535) return null
+        val y = StringBuilder()
+        y.append("  - name: ").append(quote(name)).append('\n')
+        y.append("    type: ").append(spec.type).append('\n')
+        line(y, 4, "server", spec.host)
+        lineInt(y, 4, "port", spec.port)
+
+        fun yamlNetwork(raw: String): String? = when (raw.trim().lowercase()) {
+            "", "tcp", "raw" -> "tcp"
+            "ws", "websocket" -> "ws"
+            "httpupgrade" -> "ws"
+            "grpc", "gun" -> "grpc"
+            "xhttp", "splithttp" -> "xhttp"
+            "h2" -> "h2"
+            "http" -> "http"
+            else -> null
+        }
+
+        when (spec.type) {
+            "vless" -> {
+                if (spec.uuid.isBlank()) return null
+                line(y, 4, "uuid", spec.uuid)
+                lineBool(y, 4, "udp", true)
+                val network = spec.network.ifBlank { "tcp" }
+                val net = yamlNetwork(network) ?: return null
+                if (spec.security == "tls" || spec.security == "reality") {
+                    lineBool(y, 4, "tls", true)
+                    line(y, 4, "servername", spec.sni.ifBlank { spec.hostHeader }.ifBlank { spec.host })
+                    val fp = spec.fingerprint.ifBlank { if (spec.security == "reality") "chrome" else "" }
+                    if (fp.isNotBlank()) line(y, 4, "client-fingerprint", fp)
+                    if (spec.security == "reality") {
+                        lineMap(y, 4, "reality-opts", listOf(
+                            "public-key" to spec.publicKey,
+                            "short-id" to spec.shortId
+                        ).filter { it.second.isNotBlank() })
+                    }
                 }
-                if (network == "ws") {
-                    y.appendLine("    ws-opts:")
-                    y.appendLine("      path: " + quote(wsPath))
-                    if (wsHost.isNotBlank()) {
-                        y.appendLine("      headers:")
-                        y.appendLine("        Host: " + quote(wsHost))
+                if (spec.flow.isNotBlank()) line(y, 4, "flow", spec.flow)
+                if (spec.encryption.isNotBlank() && spec.encryption != "none") line(y, 4, "encryption", spec.encryption)
+                if (spec.allowInsecure) lineBool(y, 4, "skip-cert-verify", true)
+                alpnList(y, spec)
+                line(y, 4, "network", net)
+                when (net) {
+                    "ws" -> wsOptions(y, spec)
+                    "grpc" -> {
+                        y.append("    grpc-opts:\n")
+                        line(y, 6, "grpc-service-name", spec.serviceName.ifBlank { spec.path })
+                    }
+                    "xhttp" -> {
+                        y.append("    xhttp-opts:\n")
+                        line(y, 6, "path", spec.path.ifBlank { "/" })
+                        val host = spec.hostHeader.ifBlank { spec.sni }
+                        if (host.isNotBlank()) line(y, 6, "host", host)
+                        if (spec.mode.isNotBlank()) line(y, 6, "mode", spec.mode)
+                    }
+                    "h2" -> {
+                        y.append("    h2-opts:\n")
+                        val host = spec.hostHeader.ifBlank { spec.sni }
+                        if (host.isNotBlank()) {
+                            y.append("      host:\n")
+                            lineListItem(y, 8, host)
+                        }
+                        line(y, 6, "path", spec.path.ifBlank { "/" })
+                    }
+                    "http" -> {
+                        y.append("    http-opts:\n")
+                        y.append("      method: \"GET\"\n")
+                        y.append("      path:\n")
+                        lineListItem(y, 8, spec.path.ifBlank { "/" })
+                        val host = spec.hostHeader.ifBlank { spec.sni }
+                        if (host.isNotBlank()) {
+                            y.append("      headers:\n")
+                            y.append("        Host:\n")
+                            lineListItem(y, 10, host)
+                        }
                     }
                 }
             }
-            "vless", "trojan", "hysteria2", "hy2" -> {
-                val rest = uri.substringAfter("://")
-                val auth = rest.substringBefore("@")
-                val (host, port) = hp(rest.substringAfter("@", ""))
-                val q = params(uri)
-                if (host.isBlank() || port !in 1..65535) return null
-                val decodedAuth = decode(auth)
-                when (s) {
-                    "vless" -> {
-                        if (decodedAuth.isBlank()) return null
-                        val network = (q["type"] ?: q["net"] ?: "tcp").lowercase()
-                        val security = (q["security"] ?: "none").lowercase()
-                        y.appendLine("    type: vless")
-                        y.appendLine("    server: " + quote(host))
-                        y.appendLine("    port: $port")
-                        y.appendLine("    uuid: " + quote(decodedAuth))
-                        y.appendLine("    network: " + quote(network))
-                        if (security == "tls" || security == "reality") {
-                            y.appendLine("    tls: true")
-                            y.appendLine("    servername: " + quote(q["sni"]?.takeIf { it.isNotBlank() } ?: host))
-                            y.appendLine("    client-fingerprint: " + quote(q["fp"]?.takeIf { it.isNotBlank() } ?: "chrome"))
+            "vmess" -> {
+                if (spec.uuid.isBlank()) return null
+                val net = yamlNetwork(spec.network.ifBlank { "tcp" }) ?: return null
+                if (net !in setOf("tcp", "ws", "grpc", "h2", "http")) return null
+                line(y, 4, "uuid", spec.uuid)
+                lineInt(y, 4, "alterId", spec.alterId)
+                line(y, 4, "cipher", spec.cipher.ifBlank { "auto" })
+                lineBool(y, 4, "udp", true)
+                if (spec.security == "tls" || spec.security == "reality") {
+                    lineBool(y, 4, "tls", true)
+                    line(y, 4, "servername", spec.sni.ifBlank { spec.hostHeader }.ifBlank { spec.host })
+                    val fp = spec.fingerprint.ifBlank { if (spec.security == "reality") "chrome" else "" }
+                    if (fp.isNotBlank()) line(y, 4, "client-fingerprint", fp)
+                    if (spec.security == "reality") {
+                        lineMap(y, 4, "reality-opts", listOf(
+                            "public-key" to spec.publicKey,
+                            "short-id" to spec.shortId
+                        ).filter { it.second.isNotBlank() })
+                    }
+                }
+                if (spec.allowInsecure) lineBool(y, 4, "skip-cert-verify", true)
+                alpnList(y, spec)
+                line(y, 4, "network", net)
+                when (net) {
+                    "ws" -> wsOptions(y, spec)
+                    "grpc" -> {
+                        y.append("    grpc-opts:\n")
+                        line(y, 6, "grpc-service-name", spec.serviceName.ifBlank { spec.path })
+                    }
+                    "h2" -> {
+                        y.append("    h2-opts:\n")
+                        val host = spec.hostHeader.ifBlank { spec.sni }
+                        if (host.isNotBlank()) {
+                            y.append("      host:\n")
+                            lineListItem(y, 8, host)
                         }
-                        if (network == "tcp" && !q["flow"].isNullOrBlank()) {
-                            y.appendLine("    flow: " + quote(q["flow"].orEmpty()))
-                        }
-                        if (security == "reality") {
-                            y.appendLine("    reality-opts:")
-                            y.appendLine("      public-key: " + quote(q["pbk"] ?: q["publickey"] ?: ""))
-                            y.appendLine("      short-id: " + quote(q["sid"] ?: q["shortid"] ?: ""))
-                        }
-                        if (network == "ws") {
-                            val path = q["path"]?.takeIf { it.isNotBlank() } ?: "/"
-                            val wsHost = q["host"]?.takeIf { it.isNotBlank() } ?: q["sni"].orEmpty()
-                            y.appendLine("    ws-opts:")
-                            y.appendLine("      path: " + quote(path))
-                            if (wsHost.isNotBlank()) {
-                                y.appendLine("      headers:")
-                                y.appendLine("        Host: " + quote(wsHost))
-                            }
-                        }
-                        if (network == "grpc") {
-                            y.appendLine("    grpc-opts:")
-                            y.appendLine("      grpc-service-name: " + quote(q["servicename"] ?: q["serviceName"] ?: ""))
+                        line(y, 6, "path", spec.path.ifBlank { "/" })
+                    }
+                    "http" -> {
+                        y.append("    http-opts:\n")
+                        y.append("      method: \"GET\"\n")
+                        y.append("      path:\n")
+                        lineListItem(y, 8, spec.path.ifBlank { "/" })
+                        val host = spec.hostHeader.ifBlank { spec.sni }
+                        if (host.isNotBlank()) {
+                            y.append("      headers:\n")
+                            y.append("        Host:\n")
+                            lineListItem(y, 10, host)
                         }
                     }
-                    "trojan" -> {
-                        if (decodedAuth.isBlank()) return null
-                        y.appendLine("    type: trojan")
-                        y.appendLine("    server: " + quote(host))
-                        y.appendLine("    port: $port")
-                        y.appendLine("    password: " + quote(decodedAuth))
-                        y.appendLine("    sni: " + quote(q["sni"]?.takeIf { it.isNotBlank() } ?: host))
-                        if ((q["allowinsecure"] ?: q["insecure"]) == "1") y.appendLine("    skip-cert-verify: true")
-                    }
-                    else -> {
-                        y.appendLine("    type: hysteria2")
-                        y.appendLine("    server: " + quote(host))
-                        y.appendLine("    port: $port")
-                        y.appendLine("    password: " + quote(decodedAuth))
-                        y.appendLine("    sni: " + quote(q["sni"]?.takeIf { it.isNotBlank() } ?: host))
-                        if ((q["insecure"] ?: q["allowinsecure"]) == "1") y.appendLine("    skip-cert-verify: true")
-                        val obfs = q["obfs"]?.takeIf { it.isNotBlank() }
-                        if (obfs != null) {
-                            y.appendLine("    obfs: " + quote(obfs))
-                            y.appendLine("    obfs-password: " + quote(q["obfs-password"] ?: q["obfspassword"] ?: ""))
-                        }
+                }
+            }
+            "trojan" -> {
+                if (spec.password.isBlank()) return null
+                val net = yamlNetwork(spec.network.ifBlank { "tcp" }) ?: return null
+                if (net !in setOf("tcp", "ws", "grpc")) return null
+                line(y, 4, "password", spec.password)
+                line(y, 4, "sni", spec.sni.ifBlank { spec.hostHeader }.ifBlank { spec.host })
+                lineBool(y, 4, "udp", true)
+                if (spec.allowInsecure) lineBool(y, 4, "skip-cert-verify", true)
+                val fp = spec.fingerprint.ifBlank { if (spec.security == "reality") "chrome" else "" }
+                if (fp.isNotBlank()) line(y, 4, "client-fingerprint", fp)
+                if (spec.security == "reality") {
+                    lineMap(y, 4, "reality-opts", listOf(
+                        "public-key" to spec.publicKey,
+                        "short-id" to spec.shortId
+                    ).filter { it.second.isNotBlank() })
+                }
+                alpnList(y, spec)
+                line(y, 4, "network", net)
+                when (net) {
+                    "ws" -> wsOptions(y, spec)
+                    "grpc" -> {
+                        y.append("    grpc-opts:\n")
+                        line(y, 6, "grpc-service-name", spec.serviceName.ifBlank { spec.path })
                     }
                 }
             }
             "ss" -> {
-                val body = uri.substringAfter("://")
-                val user = body.substringBefore("@")
-                val (host, port) = hp(body.substringAfter("@", ""))
-                val credentials = try { String(Base64.decode(user, Base64.DEFAULT)).substringBefore("?") } catch (_: Exception) { decode(user) }
-                if (!credentials.contains(":") || host.isBlank() || port !in 1..65535) return null
-                y.appendLine("    type: ss")
-                y.appendLine("    server: " + quote(host))
-                y.appendLine("    port: $port")
-                y.appendLine("    cipher: " + quote(credentials.substringBefore(":")))
-                y.appendLine("    password: " + quote(credentials.substringAfter(":")))
+                if (spec.method.isBlank()) return null
+                line(y, 4, "cipher", spec.method)
+                line(y, 4, "password", spec.password)
+                lineBool(y, 4, "udp", true)
+            }
+            "hysteria2" -> {
+                if (spec.password.isNotBlank()) line(y, 4, "password", spec.password)
+                line(y, 4, "sni", spec.sni.ifBlank { spec.host })
+                if (spec.allowInsecure) lineBool(y, 4, "skip-cert-verify", true)
+                alpnList(y, spec)
+                if (spec.obfs.isNotBlank()) {
+                    line(y, 4, "obfs", spec.obfs)
+                    if (spec.obfsPassword.isNotBlank()) line(y, 4, "obfs-password", spec.obfsPassword)
+                }
+                if (spec.up.isNotBlank()) line(y, 4, "up", speedValue(spec.up, "10 Mbps"))
+                if (spec.down.isNotBlank()) line(y, 4, "down", speedValue(spec.down, "50 Mbps"))
+            }
+            "hysteria" -> {
+                line(y, 4, "protocol", spec.protocol.ifBlank { "udp" })
+                line(y, 4, "up", speedValue(spec.up, "10 Mbps"))
+                line(y, 4, "down", speedValue(spec.down, "50 Mbps"))
+                if (spec.authStr.isNotBlank()) line(y, 4, "auth-str", spec.authStr)
+                if (spec.obfsPassword.isNotBlank()) line(y, 4, "obfs", spec.obfsPassword)
+                else if (spec.obfs.isNotBlank() && spec.obfs != "xplus") line(y, 4, "obfs", spec.obfs)
+                line(y, 4, "sni", spec.sni.ifBlank { spec.host })
+                if (spec.allowInsecure) lineBool(y, 4, "skip-cert-verify", true)
+                alpnList(y, spec)
+            }
+            "tuic" -> {
+                if (spec.uuid.isNotBlank()) {
+                    line(y, 4, "uuid", spec.uuid)
+                    if (spec.password.isNotBlank()) line(y, 4, "password", spec.password)
+                } else if (spec.token.isNotBlank()) {
+                    line(y, 4, "token", spec.token)
+                } else return null
+                line(y, 4, "sni", spec.sni.ifBlank { spec.host })
+                if (spec.allowInsecure) lineBool(y, 4, "skip-cert-verify", true)
+                alpnList(y, spec)
+                if (spec.protocol.isNotBlank()) line(y, 4, "congestion-controller", spec.protocol)
+                if (spec.mode.isNotBlank()) line(y, 4, "udp-relay-mode", spec.mode)
+                if (spec.headerType.equals("true", true)) lineBool(y, 4, "disable-sni", true)
+            }
+            "anytls" -> {
+                if (spec.password.isBlank()) return null
+                line(y, 4, "password", spec.password)
+                line(y, 4, "sni", spec.sni.ifBlank { spec.host })
+                lineBool(y, 4, "udp", true)
+                if (spec.allowInsecure) lineBool(y, 4, "skip-cert-verify", true)
+                alpnList(y, spec)
+                if (spec.fingerprint.isNotBlank()) line(y, 4, "client-fingerprint", spec.fingerprint)
             }
             else -> return null
         }

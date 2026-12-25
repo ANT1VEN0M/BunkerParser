@@ -67,8 +67,7 @@ jobs:
           app/libs/libmihomo-android-v0.3.18-bunker-get.aar
         key: bunker-parser-native-aars-${{ runner.os }}-${{ hashFiles('scripts/build-xray-aar.sh', 'scripts/build-mihomo-aar.sh') }}
 
-    - name: Set up Go for parallel bounded-deadline Xray checks
-      if: steps.aar-cache.outputs.cache-hit != 'true'
+    - name: Set up Go for native AAR and Desktop builds
       uses: actions/setup-go@v6
       with:
         go-version: "1.27"
@@ -144,49 +143,62 @@ jobs:
         done
         ls -lh dist/
 
-    - name: Upload APK Artifact
+    - name: Build Desktop binaries
+      run: |
+        VERSION="${{ steps.version.outputs.version }}"
+        cd desktop
+        GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../dist/BunkerParser-Desktop-${VERSION}-linux-amd64" .
+        GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../dist/BunkerParser-Desktop-${VERSION}-linux-arm64" .
+        GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../dist/BunkerParser-Desktop-${VERSION}-windows-amd64.exe" .
+        GOOS=windows GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../dist/BunkerParser-Desktop-${VERSION}-windows-arm64.exe" .
+        GOOS=darwin GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../dist/BunkerParser-Desktop-${VERSION}-darwin-amd64" .
+        GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "../dist/BunkerParser-Desktop-${VERSION}-darwin-arm64" .
+        cd ..
+        python3 desktop/scripts/package-release.py "$VERSION" dist
+        ls -lh dist/
+
+    - name: Upload Release Artifacts
       uses: actions/upload-artifact@v4
       with:
         name: BunkerParser-v${{ steps.version.outputs.version }}
-        path: dist/*.apk
+        path: |
+          dist/*.apk
+          dist/*.zip
 
     - name: Create or Update GitHub Release
       if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
       uses: softprops/action-gh-release@v2
       with:
         tag_name: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('v{0}', steps.version.outputs.version) }}
-        name: "Bunker Parser v${{ steps.version.outputs.version }} — Security & Design"
+        name: "Bunker Parser v${{ steps.version.outputs.version }} — 8 протоколов и ПК-версия"
         draft: false
         prerelease: false
         make_latest: true
         body: |
-          🐈‍⬛ **BUNKER PARSER v${{ steps.version.outputs.version }} ДЛЯ ANDROID**
+          🐈‍⬛ **BUNKER PARSER v${{ steps.version.outputs.version }}**
 
           ### Что нового
-          - Ограничен размер импортируемых подписок и файлов — большие источники больше не переполняют память.
-          - Фоновое состояние и сохранение результатов защищены от гонок и частичной записи.
-          - Экспорт результатов в Downloads выполняется в фоновом потоке с очисткой временных файлов и запасным путём сохранения.
-          - Добавлена проверка ссылок GitHub перед загрузкой из облачного каталога.
-          - Уточнён разбор адресов и портов для IPv6 и форматов VLESS/VMess/Trojan/Shadowsocks/Hysteria2.
-          - Исправлена генерация конфигураций Mihomo/Xray и работа GeoIP-справочника.
-          - Оформление приведено к фирменной палитре Бункера: чёрный, белый и красный акценты; обновлены главный экран, HUD, карточки и аналитика.
+          - **8 протоколов:** VLESS, VMess, Trojan, Shadowsocks, Hysteria, Hysteria2, TUIC, AnyTLS.
+          - **Новые форматы импорта:** URI и Base64-подписки, HTML-страницы, Mihomo/Clash YAML, Xray JSON (`outbounds`).
+          - **Транспорты и Reality:** tcp, ws, grpc, xhttp, httpupgrade, kcp, h2/http, quic; Reality с publicKey/shortId/fingerprint/spiderX и XHTTP extra.
+          - **Поиск, фильтры и сортировка:** по протоколу, стране, качеству и задержке; счётчик «Показано X из Y».
+          - **Настройки проверки:** выбор Xray или Mihomo без авто-fallback, пул 2–12 потоков, таймаут и строгий режим сервисов.
+          - **Интерфейс:** 12 облачных лент со сворачиванием, статус «ОТСЕЯНО», строка пропущенных узлов, экспорт отфильтрованного списка.
+          - **ПК-версия (Desktop, Go):** Windows/Linux/macOS, локальный веб-интерфейс `127.0.0.1:8787`, TCP/TLS-проверка и опционально через внешний `xray`.
 
-          ### Что внутри
-          - Независимый выбор Xray или Mihomo для проверки узлов; автоматического fallback между движками нет.
-          - Раздельная проверка Telegram, YouTube, ChatGPT и Gemini; отдельный профиль для БС.
-          - Импорт популярных форматов прокси, включая VLESS, VMess, Trojan, Shadowsocks и поддерживаемые Hysteria2.
-          - Оценка качества узлов по числу доступных сервисов и измеренному пингу.
-          - Раздельные APK под ABI устройства, уменьшенный размер загрузки за счёт ABI splits и R8.
-          - Диагностика запуска Xray/Mihomo с копированием отчёта или сохранением TXT-файла; отчёт содержит версию приложения и данные устройства.
-          - Пустой или неподдерживаемый импорт из файла, URL, буфера обмена или облака не стирает предыдущий рабочий список.
+          ### Файлы релиза
+          - `BunkerParser-v${{ steps.version.outputs.version }}-arm64-v8a.apk`, `armeabi-v7a`, `x86_64` — Android 8.0+.
+          - `BunkerParser-Desktop-${{ steps.version.outputs.version }}.zip` — сборки для Windows, Linux и macOS (amd64/arm64) + документация.
 
           ### Важно
-          - Оценка отражает только текущий запуск проверки и не гарантирует постоянную доступность узла.
-          - APK подписывается постоянным ключом проекта; обновления устанавливаются поверх предыдущей версии. После однократной ротации старого ключа может потребоваться удалить только приложение, подписанное прежним ключом.
-          - Публикуются отдельные APK для arm64-v8a, armeabi-v7a и x86_64 — скачивайте вариант под архитектуру устройства.
+          - Shadowsocks намеренно исключён из проверки.
+          - Узлы, не поддерживаемые закреплённым Xray, помечаются `skipped`; Mihomo поддерживает все 8 протоколов.
+          - Xray-режим Desktop требует установленный `xray` в PATH или путь в настройках.
+          - APK подписан постоянным ключом проекта; оценка качества отражает только текущий запуск.
 
           💬 Чат сообщества: https://t.me/BUNKER_K0TA
           📢 Канал Бункера: https://t.me/BUNKER_KOTA
           👤 Создатель: @k0tlux
         files: |
           dist/*.apk
+          dist/*.zip

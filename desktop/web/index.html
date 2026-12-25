@@ -1,0 +1,664 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BunkerParser Desktop</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23090909'/%3E%3Cpath d='M8 9h11a4 4 0 0 1 2.6 7 4.2 4.2 0 0 1-1.6 7.9H8V9zm4 3v3.5h5.5a1.75 1.75 0 0 0 0-3.5H12zm0 6.4v3.5h6a1.75 1.75 0 0 0 0-3.5h-6z' fill='%23dc2626'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#070707; --panel:#101010; --panel2:#151515; --line:#232323; --line2:#303030;
+  --text:#f3f3f3; --muted:#8b8b8b; --dim:#5f5f5f;
+  --red:#dc2626; --red2:#ef4444; --redbg:#2a0b0e;
+  --green:#22c55e; --yellow:#eab308; --blue:#60a5fa;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;font-size:14px}
+body{min-height:100vh;background:
+  radial-gradient(1000px 400px at 50% -180px,rgba(220,38,38,.16),transparent 70%),
+  linear-gradient(rgba(255,255,255,.015) 1px,transparent 1px) 0 0/100% 4px,
+  var(--bg)}
+a{color:var(--red2)}
+.wrap{max-width:1320px;margin:0 auto;padding:22px 18px 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:20px}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{width:38px;height:38px;border-radius:9px;background:linear-gradient(145deg,#1b0507,#0b0b0b);border:1px solid #4a1216;display:grid;place-items:center;color:var(--red2);font-weight:900;font-family:var(--mono);font-size:19px;box-shadow:0 0 24px rgba(220,38,38,.18)}
+.brand h1{margin:0;font-size:17px;letter-spacing:.6px;font-family:var(--mono);font-weight:800}
+.brand small{display:block;color:var(--muted);font-size:10.5px;letter-spacing:1.4px;margin-top:2px;font-family:var(--mono)}
+.badges{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.badge{font-family:var(--mono);font-size:10.5px;padding:5px 9px;border-radius:999px;border:1px solid var(--line2);background:#0d0d0d;color:var(--muted);white-space:nowrap}
+.badge.ok{color:#86efac;border-color:#14532d;background:#07160d}
+.badge.warn{color:#fca5a5;border-color:#5b1a1a;background:#1a0909}
+.grid{display:grid;grid-template-columns:1.05fr .95fr;gap:14px;align-items:start}
+@media(max-width:980px){.grid{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,#111 0%,#0d0d0d 100%);border:1px solid var(--line);border-radius:14px;padding:14px;box-shadow:0 12px 40px rgba(0,0,0,.35)}
+.card + .card{margin-top:14px}
+.card h2{margin:0 0 10px;font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#d4d4d4;font-family:var(--mono);display:flex;align-items:center;gap:8px}
+.card h2 .dot{width:6px;height:6px;border-radius:50%;background:var(--red);box-shadow:0 0 10px var(--red)}
+.sub{color:var(--muted);font-size:11.5px;line-height:1.5}
+textarea{width:100%;min-height:165px;resize:vertical;background:#0a0a0a;border:1px solid var(--line2);border-radius:10px;color:var(--text);padding:10px 11px;font-family:var(--mono);font-size:11.5px;line-height:1.5;outline:none;transition:border .15s}
+textarea:focus,input:focus,select:focus{border-color:var(--red)}
+textarea::placeholder{color:#4c4c4c}
+input[type=text],input[type=search],select{background:#0a0a0a;border:1px solid var(--line2);border-radius:8px;color:var(--text);padding:8px 9px;font-size:12px;outline:none}
+input[type=search]{width:100%}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.row.between{justify-content:space-between}
+.row + .row{margin-top:8px}
+.grow{flex:1;min-width:0}
+button{cursor:pointer;border-radius:8px;padding:8px 12px;font-size:12px;font-weight:600;border:1px solid var(--line2);background:#171717;color:var(--text);transition:border .15s,background .15s,transform .05s;font-family:inherit}
+button:hover{border-color:#555;background:#1d1d1d}
+button:active{transform:translateY(1px)}
+button:disabled{opacity:.42;cursor:not-allowed;transform:none}
+button.primary{background:linear-gradient(180deg,#dc2626,#a91b1b);border-color:#ef4444;color:#fff;box-shadow:0 0 20px rgba(220,38,38,.2)}
+button.primary:hover{background:linear-gradient(180deg,#ef4444,#b91c1c)}
+button.danger{background:#2a0b0e;border-color:#7f1d1d;color:#fca5a5}
+button.ghost{background:transparent;border-color:#252525;color:var(--muted)}
+button.small{padding:5px 8px;font-size:10.5px;border-radius:6px}
+button.chip{padding:5px 8px;font-size:10px;border-radius:6px;font-family:var(--mono);background:#141414;border-color:#292929;color:var(--muted)}
+button.chip.sel{background:var(--redbg);border-color:var(--red);color:var(--red2)}
+label.check{display:inline-flex;gap:6px;align-items:center;color:var(--muted);font-size:11px;cursor:pointer;user-select:none}
+label.check input{accent-color:var(--red)}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.stats{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.stat{flex:1;min-width:78px;background:#0b0b0b;border:1px solid var(--line);border-radius:9px;padding:8px 9px}
+.stat .v{font-family:var(--mono);font-size:16px;font-weight:800;line-height:1.1}
+.stat .l{font-family:var(--mono);font-size:8.5px;letter-spacing:.8px;color:var(--muted);margin-top:3px;text-transform:uppercase}
+.stat.red .v{color:var(--red2)} .stat.green .v{color:var(--green)} .stat.muted .v{color:var(--muted)} .stat.yellow .v{color:var(--yellow)}
+.feeds{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:7px;margin-top:9px}
+.feed{display:flex;align-items:center;gap:7px;text-align:left;padding:8px 9px;background:#0d0d0d;border:1px solid #272727;border-radius:9px;color:#e5e5e5;font-size:11.5px;font-weight:600}
+.feed:hover{border-color:var(--red);background:#140b0c}
+.feed .ico{font-size:14px}
+.feed.loading{opacity:.55;pointer-events:none}
+.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+@media(max-width:560px){.settings-grid{grid-template-columns:1fr}}
+.field{display:flex;flex-direction:column;gap:5px}
+.field > span{font-family:var(--mono);font-size:9.5px;letter-spacing:.8px;color:var(--muted);text-transform:uppercase}
+.field .val{color:var(--red2);font-weight:700}
+input[type=range]{width:100%;accent-color:var(--red)}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.progress{height:8px;background:#171717;border-radius:999px;overflow:hidden;border:1px solid #262626;margin-top:10px}
+.progress > i{display:block;height:100%;width:0%;background:linear-gradient(90deg,#991b1b,#ef4444);transition:width .25s;box-shadow:0 0 12px rgba(239,68,68,.5)}
+.status-line{font-family:var(--mono);font-size:10.5px;color:var(--muted);margin-top:7px;min-height:15px;word-break:break-word}
+.status-line.err{color:#fca5a5}
+.status-line.ok{color:#86efac}
+.results-card{margin-top:14px}
+.filters{display:grid;grid-template-columns:1.4fr .7fr .7fr .8fr;gap:8px}
+@media(max-width:780px){.filters{grid-template-columns:1fr 1fr}}
+.filters select{width:100%}
+.result-list{display:flex;flex-direction:column;gap:7px;margin-top:11px}
+.node{display:grid;grid-template-columns:44px 78px minmax(0,1fr) 74px 62px 58px auto;gap:9px;align-items:center;background:#0c0c0c;border:1px solid #202020;border-radius:10px;padding:8px 10px}
+.node:hover{border-color:#343434}
+.node.alive{border-left:3px solid var(--green)}
+.node.dead{border-left:3px solid #5f1a1a;opacity:.82}
+.node.skipped{border-left:3px solid var(--yellow);opacity:.72}
+@media(max-width:880px){
+  .node{grid-template-columns:40px 70px minmax(0,1fr) auto;row-gap:5px}
+  .node .hide-sm{display:none}
+}
+@media(max-width:560px){
+  .node{grid-template-columns:36px 64px minmax(0,1fr) auto}
+  .node .hide-xs{display:none}
+}
+.node .idx{font-family:var(--mono);color:var(--dim);font-size:10.5px}
+.proto{font-family:var(--mono);font-size:9.5px;font-weight:800;text-transform:uppercase;text-align:center;padding:3px 5px;border-radius:5px;background:#1c0a0c;border:1px solid #4b151a;color:#fca5a5;overflow:hidden;text-overflow:ellipsis}
+.node .main{min-width:0}
+.node .remark{font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .addr{font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .err{font-size:10px;color:#f87171;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.node .ping{font-family:var(--mono);font-size:11px;text-align:right;color:#d4d4d4}
+.node .score{font-family:var(--mono);font-size:11px;text-align:right;font-weight:700}
+.pill{display:inline-block;font-family:var(--mono);font-size:9px;font-weight:800;padding:3px 6px;border-radius:5px;letter-spacing:.4px;white-space:nowrap}
+.pill.alive{background:#062012;color:#86efac;border:1px solid #14532d}
+.pill.dead{background:#200a0a;color:#fca5a5;border:1px solid #5b1a1a}
+.pill.skipped{background:#1d1805;color:#fde68a;border:1px solid #57440a}
+.empty{padding:26px 10px;text-align:center;color:var(--muted);font-size:12px;border:1px dashed #292929;border-radius:10px;margin-top:10px}
+.more{display:flex;justify-content:center;margin-top:10px}
+.footer-note{color:var(--dim);font-size:10.5px;text-align:center;margin-top:26px;line-height:1.6}
+.toast{position:fixed;right:16px;bottom:16px;background:#151515;border:1px solid var(--line2);border-left:3px solid var(--red);padding:10px 12px;border-radius:9px;font-size:12px;max-width:360px;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none;z-index:10;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.toast.show{opacity:1;transform:none}
+.hidden{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">B</div>
+      <div>
+        <h1>BUNKER PARSER <span style="color:var(--red2)">1.4.0</span></h1>
+        <small>DESKTOP · ЛОКАЛЬНЫЙ ПАРСЕР И ЧЕКЕР ПРОКСИ</small>
+      </div>
+    </div>
+    <div class="badges">
+      <span class="badge" id="badgeLocal">LOCAL ONLY</span>
+      <span class="badge" id="badgeXray">XRAY: ПРОВЕРКА…</span>
+      <span class="badge">БЕЗ ТЕЛЕМЕТРИИ</span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div>
+      <section class="card">
+        <h2><span class="dot"></span>Импорт узлов</h2>
+        <textarea id="input" spellcheck="false" placeholder="Вставьте подписку или конфиг:&#10;• URI: vless://, vmess://, trojan://, ss://, hysteria2://, hy2://, hysteria://, tuic://, anytls://&#10;• Base64-подписка&#10;• Xray JSON (outbounds) / Mihomo YAML (proxies:)&#10;• Список из GitHub-ленты"></textarea>
+        <div class="toolbar">
+          <button class="primary" id="btnParse">Разобрать</button>
+          <button id="btnFile">Загрузить файл</button>
+          <input type="file" id="fileInput" class="hidden" accept=".txt,.yaml,.yml,.json,.conf">
+          <button class="ghost" id="btnClear">Очистить</button>
+          <label class="check" style="margin-left:auto"><input type="checkbox" id="dedup" checked>Удалять дубли</label>
+        </div>
+        <div class="stats">
+          <div class="stat"><div class="v" id="statFound">0</div><div class="l">Найдено</div></div>
+          <div class="stat muted"><div class="v" id="statDups">0</div><div class="l">Дублей</div></div>
+          <div class="stat red"><div class="v" id="statNodes">0</div><div class="l">Узлов</div></div>
+          <div class="stat green"><div class="v" id="statXrayOk">0</div><div class="l">Xray OK</div></div>
+        </div>
+        <div class="status-line" id="parseStatus"></div>
+      </section>
+
+      <section class="card">
+        <h2><span class="dot"></span>Облачные ленты <span class="sub" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400">12 источников</span></h2>
+        <div class="sub">Публичные подписки с GitHub. Узлы предоставлены сообществом и могут быть недоступны.</div>
+        <div class="feeds" id="feeds"></div>
+        <div class="status-line" id="feedStatus"></div>
+      </section>
+    </div>
+
+    <div>
+      <section class="card">
+        <h2><span class="dot"></span>Проверка</h2>
+        <div class="settings-grid">
+          <div class="field">
+            <span>Режим</span>
+            <div class="seg">
+              <button class="chip sel" id="modeTcp">TCP / TLS</button>
+              <button class="chip" id="modeXray">XRAY SOCKS5</button>
+            </div>
+          </div>
+          <div class="field">
+            <span>Потоки <b class="val" id="workersVal">8</b></span>
+            <input type="range" id="workers" min="2" max="12" step="1" value="8">
+          </div>
+          <div class="field">
+            <span>Таймаут <b class="val" id="timeoutVal">5.0 сек</b></span>
+            <input type="range" id="timeout" min="1" max="10" step="0.5" value="5">
+          </div>
+          <div class="field">
+            <span>Сервис-порог Xray</span>
+            <span class="sub" style="font-family:var(--mono)">HTTP 204 через SOCKS5</span>
+          </div>
+        </div>
+        <div class="field hidden" id="xrayPathWrap" style="margin-top:10px">
+          <span>Путь к бинарнику Xray (необязательно)</span>
+          <input type="text" id="xrayPath" placeholder="например, /usr/local/bin/xray">
+        </div>
+        <div class="sub" id="modeHint" style="margin-top:10px">TCP/TLS-режим: TCP-подключение, для TLS/Reality — дополнительный TLS-handshake с fallback на TCP. Работает без внешних бинарников. Shadowsocks исключён из проверки.</div>
+        <div class="toolbar">
+          <button class="primary" id="btnCheck">Начать проверку</button>
+          <button class="danger" id="btnStop" disabled>Стоп</button>
+          <span class="sub" id="checkCount" style="margin-left:auto;font-family:var(--mono)">0 узлов</span>
+        </div>
+        <div class="progress"><i id="progressBar"></i></div>
+        <div class="stats">
+          <div class="stat"><div class="v" id="statProcessed">0 / 0</div><div class="l">Обработано</div></div>
+          <div class="stat green"><div class="v" id="statAlive">0</div><div class="l">Живых</div></div>
+          <div class="stat red"><div class="v" id="statDead">0</div><div class="l">Мёртвых</div></div>
+          <div class="stat yellow"><div class="v" id="statSkipped">0</div><div class="l">Пропущено</div></div>
+        </div>
+        <div class="status-line" id="checkStatus">Готов к работе.</div>
+      </section>
+    </div>
+  </div>
+
+  <section class="card results-card">
+    <h2><span class="dot"></span>Результаты <span class="sub" id="resultCount" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400">0</span></h2>
+    <div class="filters">
+      <input type="search" id="search" placeholder="Поиск: страна, хост, протокол, порт…">
+      <select id="protoFilter"><option value="ALL">Все протоколы</option></select>
+      <select id="statusFilter">
+        <option value="ALL">Все статусы</option>
+        <option value="alive">Живые</option>
+        <option value="dead">Мёртвые</option>
+        <option value="skipped">Пропущенные</option>
+      </select>
+      <select id="sortMode">
+        <option value="quality">Сортировка: оценка</option>
+        <option value="ping">Сортировка: пинг</option>
+        <option value="seq">Сортировка: порядок</option>
+        <option value="protocol">Сортировка: протокол</option>
+      </select>
+    </div>
+    <div class="toolbar">
+      <select id="exportKind">
+        <option value="mix">МИКС ⚡</option>
+        <option value="cs">ЧС 🖤</option>
+        <option value="bs">БС 🤍</option>
+        <option value="base64">Base64</option>
+        <option value="plain">Только URI</option>
+      </select>
+      <button id="btnCopyAlive">Копировать рабочие</button>
+      <button id="btnDownload">Скачать подписку</button>
+      <span class="sub" style="margin-left:auto">Экспортируются текущие отфильтрованные рабочие узлы</span>
+    </div>
+    <div class="status-line" id="resultStatus"></div>
+    <div class="result-list" id="results"></div>
+    <div class="more hidden" id="moreWrap"><button id="btnMore">Показать ещё</button></div>
+  </section>
+
+  <div class="footer-note">
+    BunkerParser Desktop 1.4.0 · локальный сервер 127.0.0.1 · конфиги не покидают устройство<br>
+    Xray-проверка использует внешний бинарник xray-core (SOCKS5 → HTTP-проверка сервисов)
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const state = {
+  items: [], results: [], feeds: [], jobId: null, poll: null,
+  mode: 'tcp', workers: 8, timeout: 5, limit: 100, running: false
+};
+
+function esc(v) {
+  return String(v == null ? '' : v)
+    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+}
+let toastTimer = null;
+function toast(msg, isErr) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.style.borderLeftColor = isErr ? '#ef4444' : '#22c55e';
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+async function api(path, opts) {
+  const res = await fetch(path, opts);
+  let data = null;
+  try { data = await res.json(); } catch (_) {}
+  if (!res.ok) throw new Error((data && data.error) || ('HTTP ' + res.status));
+  return data;
+}
+function setStatus(id, text, kind) {
+  const el = $(id);
+  el.textContent = text || '';
+  el.className = 'status-line' + (kind ? ' ' + kind : '');
+}
+
+// Settings persisted locally only.
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem('bunker_desktop_settings');
+    if (!raw) return;
+    const s = JSON.parse(raw);
+    if (s.mode === 'xray' || s.mode === 'tcp') state.mode = s.mode;
+    if (s.workers >= 2 && s.workers <= 12) state.workers = s.workers;
+    if (s.timeout >= 1 && s.timeout <= 10) state.timeout = s.timeout;
+  } catch (_) {}
+}
+function saveSettings() {
+  try {
+    localStorage.setItem('bunker_desktop_settings', JSON.stringify({
+      mode: state.mode, workers: state.workers, timeout: state.timeout
+    }));
+  } catch (_) {}
+}
+function syncModeUI() {
+  $('modeTcp').classList.toggle('sel', state.mode === 'tcp');
+  $('modeXray').classList.toggle('sel', state.mode === 'xray');
+  $('xrayPathWrap').classList.toggle('hidden', state.mode !== 'xray');
+  $('modeHint').textContent = state.mode === 'xray'
+    ? 'Xray-режим: запускает внешний xray-core на каждый узел, поднимает локальный SOCKS5 и проверяет HTTP-сервисы (gstatic/cloudflare). VLESS/VMess/Trojan/Hysteria2, транспорт TCP/WS/gRPC/XHTTP/HTTPUpgrade/KCP. Shadowsocks и неподдерживаемые узлы пропускаются.'
+    : 'TCP/TLS-режим: TCP-подключение, для TLS/Reality — дополнительный TLS-handshake с fallback на TCP. Работает без внешних бинарников. Shadowsocks исключён из проверки.';
+}
+function syncSettingsUI() {
+  $('workers').value = state.workers;
+  $('workersVal').textContent = state.workers;
+  $('timeout').value = state.timeout;
+  $('timeoutVal').textContent = Number(state.timeout).toFixed(1) + ' сек';
+  syncModeUI();
+}
+
+function updateParseStats(found, dups) {
+  const nodes = state.items.length;
+  const xrayOk = state.items.filter(i => i.xraySupported).length;
+  if (found != null) $('statFound').textContent = found;
+  if (dups != null) $('statDups').textContent = dups;
+  $('statNodes').textContent = nodes;
+  $('statXrayOk').textContent = xrayOk;
+  $('checkCount').textContent = nodes + ' узл' + plural(nodes, ['ел', 'а', 'ов']);
+  $('btnCheck').disabled = state.running || nodes === 0;
+  const opts = ['<option value="ALL">Все протоколы</option>'];
+  const protocols = [...new Set(state.items.map(i => i.scheme.toLowerCase()))].sort();
+  for (const p of protocols) opts.push(`<option value="${esc(p)}">${esc(p.toUpperCase())}</option>`);
+  const cur = $('protoFilter').value;
+  $('protoFilter').innerHTML = opts.join('');
+  if ([...$('protoFilter').options].some(o => o.value === cur)) $('protoFilter').value = cur;
+}
+function plural(n, forms) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  if (a > 10 && a < 20) return forms[2];
+  if (b > 1 && b < 5) return forms[1];
+  if (b === 1) return forms[0];
+  return forms[2];
+}
+
+async function parseInput() {
+  const text = $('input').value;
+  if (!text.trim()) { setStatus('parseStatus', 'Вставьте конфиги или выберите ленту.', 'err'); return; }
+  setStatus('parseStatus', 'Разбор…');
+  try {
+    const dedup = $('dedup').checked;
+    const res = await api('/api/parse', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ text, deduplicate: dedup })
+    });
+    state.items = res.items || [];
+    state.results = [];
+    state.limit = 100;
+    updateParseStats(res.totalFound, res.duplicatesRemoved);
+    setStatus('parseStatus', `Готово: найдено ${res.totalFound}, дублей ${res.duplicatesRemoved}, узлов ${state.items.length}.`, 'ok');
+    $('checkStatus').textContent = 'Готов к работе.';
+    updateCheckStats({processed: 0, total: 0, alive: 0, dead: 0, skipped: 0});
+    renderResults();
+  } catch (e) {
+    setStatus('parseStatus', 'Ошибка разбора: ' + e.message, 'err');
+  }
+}
+
+async function loadFeed(btn, id) {
+  btn.classList.add('loading');
+  setStatus('feedStatus', 'Загрузка ленты…');
+  try {
+    const res = await api('/api/feed?id=' + encodeURIComponent(id));
+    state.items = res.items || [];
+    state.results = [];
+    state.limit = 100;
+    updateParseStats(res.totalFound, res.duplicatesRemoved);
+    setStatus('feedStatus', `${res.title}: узлов ${state.items.length} (найдено ${res.totalFound}, дублей ${res.duplicatesRemoved}).`, 'ok');
+    $('checkStatus').textContent = 'Готов к работе.';
+    updateCheckStats({processed: 0, total: 0, alive: 0, dead: 0, skipped: 0});
+    renderResults();
+  } catch (e) {
+    setStatus('feedStatus', 'Ошибка ленты: ' + e.message, 'err');
+  } finally {
+    btn.classList.remove('loading');
+  }
+}
+
+function updateCheckStats(s) {
+  $('statProcessed').textContent = `${s.processed || 0} / ${s.total || 0}`;
+  $('statAlive').textContent = s.alive || 0;
+  $('statDead').textContent = s.dead || 0;
+  $('statSkipped').textContent = s.skipped || 0;
+  const pct = s.total ? Math.min(100, Math.round(((s.processed || 0) / s.total) * 100)) : 0;
+  $('progressBar').style.width = pct + '%';
+}
+
+async function startCheck() {
+  if (state.running || state.items.length === 0) return;
+  state.running = true;
+  state.results = [];
+  state.limit = 100;
+  $('btnCheck').disabled = true;
+  $('btnStop').disabled = false;
+  setStatus('checkStatus', 'Запуск проверки…');
+  updateCheckStats({processed: 0, total: state.items.length, alive: 0, dead: 0, skipped: 0});
+  renderResults();
+  try {
+    const payload = {
+      items: state.items, mode: state.mode, workers: state.workers,
+      timeoutSec: state.timeout
+    };
+    if (state.mode === 'xray' && $('xrayPath').value.trim()) payload.xrayPath = $('xrayPath').value.trim();
+    const res = await api('/api/check', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(payload)
+    });
+    state.jobId = res.jobId;
+    setStatus('checkStatus', `Проверка запущена (${res.total} узлов, режим ${res.mode.toUpperCase()})…`);
+    state.poll = setInterval(pollJob, 400);
+    await pollJob();
+  } catch (e) {
+    state.running = false;
+    $('btnCheck').disabled = state.items.length === 0;
+    $('btnStop').disabled = true;
+    setStatus('checkStatus', 'Ошибка: ' + e.message, 'err');
+  }
+}
+
+async function pollJob() {
+  if (!state.jobId) return;
+  try {
+    const snap = await api('/api/job/' + encodeURIComponent(state.jobId));
+    updateCheckStats(snap);
+    if (snap.state === 'running') return;
+    finishJob(snap);
+  } catch (e) {
+    finishJob({ state: 'error', error: e.message, results: [] });
+  }
+}
+
+function finishJob(snap) {
+  if (state.poll) clearInterval(state.poll);
+  state.poll = null;
+  state.running = false;
+  state.jobId = null;
+  $('btnCheck').disabled = state.items.length === 0;
+  $('btnStop').disabled = true;
+  updateCheckStats(snap);
+  if (snap.state === 'error') {
+    setStatus('checkStatus', 'Ошибка проверки: ' + (snap.error || 'неизвестная ошибка'), 'err');
+    return;
+  }
+  state.results = snap.results || [];
+  const label = snap.state === 'stopped' ? 'Остановлено' : 'Завершено';
+  setStatus('checkStatus', `${label}: живых ${snap.alive}, мёртвых ${snap.dead}, пропущено ${snap.skipped}.`, 'ok');
+  renderResults();
+}
+
+async function stopCheck() {
+  if (!state.jobId) return;
+  $('btnStop').disabled = true;
+  try {
+    await api('/api/job/' + encodeURIComponent(state.jobId) + '/stop', { method: 'POST' });
+    setStatus('checkStatus', 'Останавливаем…');
+  } catch (e) {
+    setStatus('checkStatus', 'Не удалось остановить: ' + e.message, 'err');
+  }
+}
+
+function filteredResults() {
+  const q = $('search').value.trim().toLowerCase();
+  const proto = $('protoFilter').value;
+  const status = $('statusFilter').value;
+  const sort = $('sortMode').value;
+  let arr = state.results.filter(r => {
+    const hit = !q ||
+      (r.host || '').toLowerCase().includes(q) ||
+      (r.remark || '').toLowerCase().includes(q) ||
+      (r.scheme || '').toLowerCase().includes(q) ||
+      String(r.port || '').includes(q) ||
+      (r.error || '').toLowerCase().includes(q);
+    const protoOk = proto === 'ALL' || (r.scheme || '').toLowerCase() === proto;
+    const statusOk = status === 'ALL' || r.status === status;
+    return hit && protoOk && statusOk;
+  });
+  const ping = (r) => r.latencyMs > 0 ? r.latencyMs : Number.MAX_SAFE_INTEGER;
+  if (sort === 'quality') arr.sort((a, b) => (b.quality - a.quality) || (ping(a) - ping(b)) || (a.seq - b.seq));
+  else if (sort === 'ping') arr.sort((a, b) => (ping(a) - ping(b)) || (b.quality - a.quality));
+  else if (sort === 'protocol') arr.sort((a, b) => (a.scheme || '').localeCompare(b.scheme || '') || (b.quality - a.quality));
+  else arr.sort((a, b) => (a.seq - b.seq));
+  return arr;
+}
+
+function renderResults() {
+  const all = state.results;
+  const arr = filteredResults();
+  $('resultCount').textContent = all.length ? `Показано ${Math.min(arr.length, state.limit)} из ${arr.length} (всего ${all.length})` : '0';
+  const box = $('results');
+  if (!all.length) {
+    box.innerHTML = '<div class="empty">Результатов пока нет. Разберите узлы и запустите проверку.</div>';
+    $('moreWrap').classList.add('hidden');
+    return;
+  }
+  if (!arr.length) {
+    box.innerHTML = '<div class="empty">Под выбранные фильтры ничего не попало.</div>';
+    $('moreWrap').classList.add('hidden');
+    return;
+  }
+  const slice = arr.slice(0, state.limit);
+  box.innerHTML = slice.map((r, i) => {
+    const st = r.status || 'dead';
+    const pill = st === 'alive' ? 'ЖИВ' : st === 'skipped' ? 'ПРОПУСК' : 'МЁРТВ';
+    const lat = r.latencyMs > 0 ? r.latencyMs + ' ms' : '—';
+    const score = r.quality > 0 ? r.quality : '—';
+    const extra = r.error || r.note || '';
+    const svc = r.servicesOk > 0 ? ` · ${r.servicesOk}/${r.servicesTotal} HTTP` : '';
+    const main = esc(r.remark || r.host || 'без имени');
+    const addr = `${esc(r.host)}:${esc(r.port)}${esc(svc)}${r.xraySupported ? '' : ' · не для Xray'}`;
+    return `<div class="node ${esc(st)}">
+      <div class="idx">#${String(r.seq).padStart(2, '0')}</div>
+      <div class="proto">${esc((r.scheme || '').toUpperCase())}</div>
+      <div class="main">
+        <div class="remark" title="${main}">${main}</div>
+        <div class="addr" title="${addr}">${addr}</div>
+        ${extra ? `<div class="err" title="${esc(extra)}">${esc(extra)}</div>` : ''}
+      </div>
+      <div class="ping hide-xs">${esc(lat)}</div>
+      <div class="score hide-sm">${esc(score)}</div>
+      <div class="hide-sm"><span class="pill ${esc(st)}">${pill}</span></div>
+      <div><button class="small" data-copy="${esc(r.uri)}">Копировать</button></div>
+    </div>`;
+  }).join('');
+  $('moreWrap').classList.toggle('hidden', arr.length <= state.limit);
+  $('resultCount').textContent = `Показано ${slice.length} из ${arr.length} (всего ${all.length})`;
+}
+
+async function exportSubscription(kind) {
+  const arr = filteredResults().filter(r => r.status !== 'dead' && r.status !== 'skipped');
+  if (!arr.length) { setStatus('resultStatus', 'Нет рабочих узлов для экспорта.', 'err'); return null; }
+  try {
+    const res = await api('/api/export', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ results: arr, kind, rename: kind !== 'plain' && kind !== 'base64' })
+    });
+    return res;
+  } catch (e) {
+    setStatus('resultStatus', 'Ошибка экспорта: ' + e.message, 'err');
+    return null;
+  }
+}
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (_) {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+    return ok;
+  }
+}
+
+function initEvents() {
+  $('btnParse').addEventListener('click', parseInput);
+  $('btnClear').addEventListener('click', () => {
+    $('input').value = '';
+    state.items = []; state.results = []; state.limit = 100;
+    updateParseStats(0, 0);
+    setStatus('parseStatus', '');
+    renderResults();
+  });
+  $('btnFile').addEventListener('click', () => $('fileInput').click());
+  $('fileInput').addEventListener('change', async (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (!f) return;
+    $('input').value = await f.text();
+    e.target.value = '';
+    await parseInput();
+  });
+  $('btnCheck').addEventListener('click', startCheck);
+  $('btnStop').addEventListener('click', stopCheck);
+  $('modeTcp').addEventListener('click', () => { state.mode = 'tcp'; syncModeUI(); saveSettings(); });
+  $('modeXray').addEventListener('click', () => { state.mode = 'xray'; syncModeUI(); saveSettings(); });
+  $('workers').addEventListener('input', (e) => {
+    state.workers = Number(e.target.value);
+    $('workersVal').textContent = state.workers; saveSettings();
+  });
+  $('timeout').addEventListener('input', (e) => {
+    state.timeout = Number(e.target.value);
+    $('timeoutVal').textContent = Number(state.timeout).toFixed(1) + ' сек'; saveSettings();
+  });
+  for (const id of ['search', 'protoFilter', 'statusFilter', 'sortMode']) {
+    $(id).addEventListener('input', () => { state.limit = 100; renderResults(); });
+  }
+  $('results').addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-copy]');
+    if (!btn) return;
+    const ok = await copyText(btn.getAttribute('data-copy'));
+    toast(ok ? 'URI скопирован' : 'Не удалось скопировать', !ok);
+  });
+  $('btnMore').addEventListener('click', () => { state.limit += 100; renderResults(); });
+  $('btnCopyAlive').addEventListener('click', async () => {
+    const res = await exportSubscription('plain');
+    if (!res) return;
+    const ok = await copyText(res.text);
+    setStatus('resultStatus', ok ? `Скопировано узлов: ${res.count}.` : 'Не удалось скопировать.', ok ? 'ok' : 'err');
+  });
+  $('btnDownload').addEventListener('click', async () => {
+    const kind = $('exportKind').value;
+    const res = await exportSubscription(kind);
+    if (!res) return;
+    const blob = new Blob([res.text], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = res.fileName || 'subscription.txt';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    setStatus('resultStatus', `Файл ${res.fileName} сформирован: ${res.count} узлов.`, 'ok');
+  });
+}
+
+async function init() {
+  loadSettings();
+  syncSettingsUI();
+  initEvents();
+  renderResults();
+  updateParseStats(0, 0);
+  try {
+    const h = await api('/api/health');
+    const badge = $('badgeXray');
+    if (h.xrayOk) {
+      badge.textContent = 'XRAY: НАЙДЕН';
+      badge.className = 'badge ok';
+      $('xrayPath').placeholder = h.xray;
+    } else {
+      badge.textContent = 'XRAY: НЕ НАЙДЕН';
+      badge.className = 'badge warn';
+    }
+  } catch (_) {}
+  try {
+    const res = await api('/api/feeds');
+    state.feeds = res.feeds || [];
+    $('feeds').innerHTML = state.feeds.map(f =>
+      `<button class="feed" data-feed="${esc(f.id)}" title="${esc(f.subtitle)}"><span class="ico">${esc(f.icon)}</span><span>${esc(f.title)}</span></button>`
+    ).join('');
+    $('feeds').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-feed]');
+      if (btn) loadFeed(btn, btn.getAttribute('data-feed'));
+    });
+  } catch (_) {}
+  $('xrayPath').addEventListener('input', saveSettings);
+}
+init();
+</script>
+</body>
+</html>

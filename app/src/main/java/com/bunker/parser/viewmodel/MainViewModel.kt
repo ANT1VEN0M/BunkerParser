@@ -68,7 +68,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _onlyFactoryPorts = MutableStateFlow(false)
     val onlyFactoryPorts: StateFlow<Boolean> = _onlyFactoryPorts.asStateFlow()
 
-    private val _workers = MutableStateFlow(32)
+    private val _workers = MutableStateFlow(8)
     val workers: StateFlow<Int> = _workers.asStateFlow()
 
     private val _timeoutSeconds = MutableStateFlow(2.5f)
@@ -104,6 +104,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         loadSavedBackground()
         loadSavedGithubPrefs()
+        loadSavedCheckPrefs()
+    }
+
+    private fun loadSavedCheckPrefs() {
+        try {
+            val prefs = getApplication<Application>().getSharedPreferences("bunker_parser_prefs", Context.MODE_PRIVATE)
+            _workers.value = prefs.getInt("workers", 8).coerceIn(2, 12)
+            _timeoutSeconds.value = prefs.getFloat("timeout", 2.5f).coerceIn(1.0f, 6.0f)
+            _onlyFactoryPorts.value = prefs.getBoolean("only_factory_ports", false)
+        } catch (_: Exception) {}
     }
 
     fun diagnosticReport(): String = DiagnosticLog.report(getApplication())
@@ -249,14 +259,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setOnlyFactoryPorts(enabled: Boolean) {
         _onlyFactoryPorts.value = enabled
+        saveSetting("only_factory_ports", enabled)
     }
 
     fun setWorkers(count: Int) {
-        _workers.value = count.coerceIn(4, 64)
+        val value = count.coerceIn(2, 12)
+        _workers.value = value
+        saveSetting("workers", value)
     }
 
     fun setTimeout(seconds: Float) {
-        _timeoutSeconds.value = seconds.coerceIn(1.0f, 6.0f)
+        val value = seconds.coerceIn(1.0f, 6.0f)
+        _timeoutSeconds.value = value
+        saveSetting("timeout", value)
+    }
+
+    private fun saveSetting(key: String, value: Any) {
+        try {
+            val prefs = getApplication<Application>().getSharedPreferences("bunker_parser_prefs", Context.MODE_PRIVATE)
+            val editor = prefs.edit()
+            when (value) {
+                is Int -> editor.putInt(key, value)
+                is Float -> editor.putFloat(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is String -> editor.putString(key, value)
+            }
+            editor.apply()
+        } catch (_: Exception) {}
     }
 
     fun loadFromText(rawText: String) {
@@ -500,8 +529,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun copyResultsToClipboard() {
-        val alive = results.value
+    fun copyResultsToClipboard(list: List<CheckResult> = results.value) {
+        val alive = list
         if (alive.isEmpty()) {
             viewModelScope.launch { _uiEvents.emit("Нет рабочих конфигов для копирования") }
             return
@@ -526,8 +555,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveResultsToDownloads() {
-        val alive = results.value
+    fun saveResultsToDownloads(list: List<CheckResult> = results.value) {
+        val alive = list
         if (alive.isEmpty()) {
             viewModelScope.launch { _uiEvents.emit("Нет рабочих конфигов для сохранения") }
             return
@@ -588,8 +617,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun getExportText(): String {
-        return checkEngine.exportSubscription(results.value, _selectedMode.value)
+    fun getExportText(list: List<CheckResult> = results.value): String {
+        return checkEngine.exportSubscription(list, _selectedMode.value)
     }
 
     fun showCommitDialog() {
@@ -605,9 +634,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         repo: String,
         branch: String,
         targetFile: String,
-        commitMessage: String
+        commitMessage: String,
+        exportList: List<CheckResult> = results.value
     ) {
-        val alive = results.value
+        val alive = exportList
         if (alive.isEmpty()) {
             viewModelScope.launch { _uiEvents.emit("❌ Нет рабочих конфигов для отправки!") }
             return
@@ -774,5 +804,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun clear() {
         stopChecking()
         _parsedItems.value = emptyList()
+        checkEngine.clearResults()
     }
 }

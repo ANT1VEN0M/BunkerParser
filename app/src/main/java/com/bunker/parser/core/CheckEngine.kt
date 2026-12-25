@@ -19,6 +19,8 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
@@ -38,13 +40,23 @@ class CheckEngine {
     private val runGeneration = AtomicInteger(0)
     @Volatile private var activeEngineType: CheckerEngineType? = null
 
-    // DNS Cache to eliminate repeated DNS queries across thousands of nodes
-    private val dnsCache = ConcurrentHashMap<String, InetAddress>()
-    private val dnsFailures = ConcurrentHashMap.newKeySet<String>()
+    // DNS Cache with TTL and bounded resolve timeout. IP literals bypass DNS completely.
+    private data class DnsEntry(val address: InetAddress?, val expiresAt: Long)
+    private val dnsCache = ConcurrentHashMap<String, DnsEntry>()
+    private val dnsExecutor = Executors.newFixedThreadPool(4) { r ->
+        Thread(r, "bunker-dns").apply { isDaemon = true }
+    }
+    private val ipv4Regex = Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")
     @Volatile private var cleanupJob: Job? = null
 
     fun isRunning(): Boolean = isRunningFlag.get()
     fun isPaused(): Boolean = isPausedFlag.get()
+
+    fun clearResults() {
+        if (isRunningFlag.get()) return
+        _results.value = emptyList()
+        _stats.value = CheckerStats()
+    }
 
     fun pause() {
         if (isRunningFlag.get()) {
@@ -107,13 +119,28 @@ class CheckEngine {
             item.scheme.equals("shadowsocks", ignoreCase = true)
 
     private fun resolveHostSafely(host: String): InetAddress? {
-        if (host.isEmpty()) return null
-        dnsCache[host]?.let { return it }
-        if (dnsFailures.contains(host)) return null
+        val key = host.trim().lowercase()
+        if (key.isEmpty()) return null
+        if (ipv4Regex.matches(key) || key.contains(':')) {
+            return try {
+                InetAddress.getByName(key.removePrefix("[").removeSuffix("]"))
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        val now = System.currentTimeMillis()
+        dnsCache[key]?.let { entry ->
+            if (entry.expiresAt > now) return entry.address
+            dnsCache.remove(key, entry)
+        }
         return try {
-            InetAddress.getByName(host).also { dnsCache[host] = it }
+            val future = dnsExecutor.submit<InetAddress> { InetAddress.getByName(key) }
+            val address = future.get(1500, TimeUnit.MILLISECONDS)
+            dnsCache[key] = DnsEntry(address, now + 5 * 60_000L)
+            address
         } catch (_: Throwable) {
-            dnsFailures.add(host)
+            // Cache failures briefly so dead domains do not stall the whole run.
+            dnsCache[key] = DnsEntry(null, now + 30_000L)
             null
         }
     }
@@ -175,13 +202,26 @@ class CheckEngine {
         // Shadowsocks is intentionally excluded from the user's current filter:
         // drop these nodes before probing instead of spending time checking them.
         val skippedShadowsocks = portFilteredItems.count { isShadowsocks(it) }
-        val targetItems = portFilteredItems.filterNot { isShadowsocks(it) }
+        val nonSsItems = portFilteredItems.filterNot { isShadowsocks(it) }
+        // Engine-aware filtering: do not waste a native call on a protocol/transport
+        // that the selected core cannot build (e.g. TUIC/AnyTLS/Hysteria1 in Xray,
+        // Hysteria2 with Salamander obfs in Xray, legacy h2/http in Xray).
+        val targetItems = nonSsItems.filter { item ->
+            if (engineType == CheckerEngineType.XRAY) {
+                ProtocolUtils.isXraySupported(item.rawUri)
+            } else {
+                MihomoCoreManager.buildProxy(item, "probe-${item.seq}") != null
+            }
+        }
+        val skippedUnsupported = nonSsItems.size - targetItems.size
+        val totalSkipped = skippedShadowsocks + skippedUnsupported + (items.size - portFilteredItems.size)
 
         if (targetItems.isEmpty()) {
             activeEngineType = null
             val reason = when {
-                portFilteredItems.isEmpty() -> "Отсеяно: ни один узел не использует порт 443 или 53"
-                skippedShadowsocks > 0 -> "Отсеяно: Shadowsocks исключён из проверки ($skippedShadowsocks)"
+                portFilteredItems.isEmpty() && items.isNotEmpty() -> "Отсеяно: ни один узел не использует порт 443 или 53"
+                skippedShadowsocks > 0 && totalSkipped == skippedShadowsocks -> "Отсеяно: Shadowsocks исключён из проверки ($skippedShadowsocks)"
+                skippedUnsupported > 0 -> "Отсеяно: ${engineType.title} не поддерживает $skippedUnsupported узл(ов)"
                 else -> "Отсеяно: нет подходящих узлов для проверки"
             }
             _stats.value = CheckerStats(
@@ -189,13 +229,14 @@ class CheckEngine {
                 processed = 0,
                 alive = 0,
                 dead = items.size,
+                skipped = totalSkipped,
                 isRunning = false,
                 currentBatch = reason
             )
             return@withContext
         }
-        if (skippedShadowsocks > 0) {
-            DiagnosticLog.event("CHECK skipped Shadowsocks nodes before probing | count=$skippedShadowsocks")
+        if (skippedShadowsocks > 0 || skippedUnsupported > 0) {
+            DiagnosticLog.event("CHECK skipped before probing | shadowsocks=$skippedShadowsocks unsupported=${engineType.title}:$skippedUnsupported")
         }
 
         isRunningFlag.set(true)
@@ -213,8 +254,9 @@ class CheckEngine {
         // Each Xray delay call owns a separate native core instance. Keep a small
         // bounded pool to avoid serializing all probes while protecting device RAM.
         // Mihomo URLTest uses a larger bounded pool.
-        val workerPoolSize = if (engineType == CheckerEngineType.MIHOMO) 8 else workers.coerceIn(4, 8)
-        DiagnosticLog.event("CHECK started | engine=${engineType.title} targets=$total workers=$workerPoolSize batchSize=$MIHOMO_BATCH_SIZE")
+        val workerPoolSize = workers.coerceIn(2, 12)
+        val batchSize = if (engineType == CheckerEngineType.MIHOMO) MIHOMO_BATCH_SIZE else targetItems.size.coerceAtLeast(1)
+        DiagnosticLog.event("CHECK started | engine=${engineType.title} targets=$total workers=$workerPoolSize batchSize=$batchSize skipped=$totalSkipped")
 
         _stats.value = CheckerStats(
             total = total,
@@ -224,6 +266,7 @@ class CheckEngine {
             ratePerSec = 0f,
             isRunning = true,
             isPaused = false,
+            skipped = totalSkipped,
             currentBatch = "Старт ${engineType.title} ($workerPoolSize потока, режим ${mode.title})..."
         )
 
@@ -234,7 +277,7 @@ class CheckEngine {
             var lastUiUpdateMs = System.currentTimeMillis()
             var lastStatsUpdateMs = System.currentTimeMillis()
 
-            for (batchItems in targetItems.chunked(MIHOMO_BATCH_SIZE)) {
+            for (batchItems in targetItems.chunked(batchSize)) {
                 // Each batch uses exactly one selected engine. No cross-engine fallback.
                 val mihomoReady = if (engineType == CheckerEngineType.MIHOMO) {
                     val prepareStarted = System.currentTimeMillis()
@@ -374,6 +417,7 @@ class CheckEngine {
                                 ratePerSec = rate,
                                 isRunning = isRunningFlag.get(),
                                 isPaused = isPausedFlag.get(),
+                                skipped = totalSkipped,
                                 currentBatch = "${engineType.title}: ${item.scheme.uppercase()} ${item.host}:${item.port}"
                             )
                         }

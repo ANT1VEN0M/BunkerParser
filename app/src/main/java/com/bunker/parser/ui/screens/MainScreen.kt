@@ -14,6 +14,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import com.bunker.parser.R
 import com.bunker.parser.BuildConfig
 import com.bunker.parser.model.BunkerCloudFeed
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
@@ -90,6 +92,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bunker.parser.model.CheckResult
 import com.bunker.parser.model.ParseMode
 import com.bunker.parser.model.CheckerEngineType
 import com.bunker.parser.ui.components.AnalyticsBlock
@@ -108,6 +111,13 @@ import com.bunker.parser.ui.theme.TextPrimary
 import com.bunker.parser.ui.theme.TextSecondary
 import com.bunker.parser.ui.util.ImageUtils
 import com.bunker.parser.viewmodel.MainViewModel
+
+private enum class ResultSort(val label: String) {
+    QUALITY("ОЦЕНКА"),
+    PING("ПИНГ"),
+    COUNTRY("СТРАНА"),
+    PROTOCOL("ПРОТОКОЛ")
+}
 
 @Composable
 fun MainScreen(
@@ -131,6 +141,64 @@ fun MainScreen(
     val savedGithubToken by viewModel.savedGithubToken.collectAsState()
     val savedGithubRepo by viewModel.savedGithubRepo.collectAsState()
     val savedGithubBranch by viewModel.savedGithubBranch.collectAsState()
+
+    var searchQuery by remember { mutableStateOf("") }
+    var protocolFilter by remember { mutableStateOf("ALL") }
+    var countryFilter by remember { mutableStateOf("ALL") }
+    var sortMode by remember { mutableStateOf(ResultSort.QUALITY) }
+    var cloudExpanded by remember { mutableStateOf(false) }
+
+    val filteredResults = remember(results, searchQuery, protocolFilter, countryFilter, sortMode) {
+        val query = searchQuery.trim().lowercase()
+        val base = results.filter { cr ->
+            val matchesQuery = query.isEmpty() ||
+                cr.item.host.contains(query, ignoreCase = true) ||
+                cr.item.origRemark.contains(query, ignoreCase = true) ||
+                cr.finalRemark.contains(query, ignoreCase = true) ||
+                cr.countryName.contains(query, ignoreCase = true) ||
+                cr.countryCode.contains(query, ignoreCase = true) ||
+                cr.item.scheme.contains(query, ignoreCase = true)
+            val matchesProtocol = protocolFilter == "ALL" || cr.item.scheme.equals(protocolFilter, ignoreCase = true)
+            val matchesCountry = when (countryFilter) {
+                "ALL" -> true
+                "OTHER" -> cr.countryCode.isBlank()
+                else -> cr.countryCode.equals(countryFilter, ignoreCase = true)
+            }
+            matchesQuery && matchesProtocol && matchesCountry
+        }
+        when (sortMode) {
+            ResultSort.QUALITY -> base.sortedWith(
+                compareByDescending<CheckResult> { it.qualityScore }
+                    .thenBy { if (it.speedMs > 0) it.speedMs else Long.MAX_VALUE }
+            )
+            ResultSort.PING -> base.sortedWith(
+                compareBy<CheckResult> { if (it.speedMs > 0) it.speedMs else Long.MAX_VALUE }
+                    .thenByDescending { it.qualityScore }
+            )
+            ResultSort.COUNTRY -> base.sortedWith(
+                compareBy<CheckResult> { it.countryName.ifBlank { "Планета" } }
+                    .thenByDescending { it.qualityScore }
+            )
+            ResultSort.PROTOCOL -> base.sortedWith(
+                compareBy<CheckResult> { it.item.scheme }
+                    .thenByDescending { it.qualityScore }
+            )
+        }
+    }
+    val protocolOptions = remember(results) {
+        results.map { it.item.scheme.lowercase() }.distinct().sorted()
+    }
+    val countryOptions = remember(results) {
+        val map = linkedMapOf<String, Pair<String, Int>>()
+        results.forEach { cr ->
+            val code = cr.countryCode.ifBlank { "OTHER" }
+            val label = if (code == "OTHER") "🌐 Другие"
+            else "${cr.flag.ifBlank { "🌐" }} ${cr.countryName.ifBlank { code }}".trim()
+            val prev = map[code]
+            map[code] = label to ((prev?.second ?: 0) + 1)
+        }
+        map.entries.sortedByDescending { it.value.second }.map { it.key to it.value.first }
+    }
 
     var showSettings by remember { mutableStateOf(false) }
     var showDiagnostics by remember { mutableStateOf(false) }
@@ -726,11 +794,54 @@ fun MainScreen(
                             modifier = Modifier.padding(vertical = 10.dp)
                         )
 
-                        // Native probe calls are serialized by the embedded cores.
                         Text(
-                            if (selectedEngine == CheckerEngineType.MIHOMO) "Mihomo: до 8 параллельных проверок. Xray: 1 поток из-за блокировки внутри native-библиотеки." else "Xray: 1 поток — native-библиотека сериализует проверки.",
+                            if (selectedEngine == CheckerEngineType.XRAY)
+                                "Xray: VLESS/VMess/Trojan/SS/Hysteria2 · транспорт TCP/WS/gRPC/XHTTP/HTTPUpgrade/KCP · Reality/TLS."
+                            else "Mihomo: VLESS/VMess/Trojan/SS/Hysteria2/Hysteria/TUIC/AnyTLS · транспорт WS/gRPC/XHTTP/H2/HTTP/HTTPUpgrade.",
                             color = TextSecondary,
                             fontSize = 11.sp
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            "Неподдерживаемые выбранным движком узлы пропускаются до проверки и учитываются в статистике.",
+                            color = TextMuted,
+                            fontSize = 10.sp
+                        )
+
+                        HorizontalDivider(
+                            color = BunkerCardBorder,
+                            modifier = Modifier.padding(vertical = 10.dp)
+                        )
+
+                        // Worker pool slider
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text("Потоки проверки (2–12)", color = TextSecondary, fontSize = 12.sp)
+                            Text("$workers", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                        Slider(
+                            value = workers.toFloat(),
+                            onValueChange = { viewModel.setWorkers(it.toInt()) },
+                            valueRange = 2f..12f,
+                            steps = 9,
+                            enabled = !stats.isRunning,
+                            colors = SliderDefaults.colors(
+                                thumbColor = Color.White,
+                                activeTrackColor = Color(0xFFDC2626),
+                                inactiveTrackColor = BunkerSurfaceVariant
+                            )
+                        )
+                        Text(
+                            "Оба движка используют выбранный размер пула (2–12). Меньше потоков — стабильнее на слабом устройстве.",
+                            color = TextMuted,
+                            fontSize = 10.sp
+                        )
+
+                        HorizontalDivider(
+                            color = BunkerCardBorder,
+                            modifier = Modifier.padding(vertical = 10.dp)
                         )
 
                         // Timeout Slider
@@ -738,7 +849,7 @@ fun MainScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Text("Таймаут TCP-фильтра", color = TextSecondary, fontSize = 12.sp)
+                            Text("Таймаут TCP-фильтра Xray", color = TextSecondary, fontSize = 12.sp)
                             Text(String.format("%.1f сек", timeoutSec), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         Slider(
@@ -753,9 +864,9 @@ fun MainScreen(
                             )
                         )
                         Text(
-                            "Важно: HTTP-проверка Xray имеет внутренний лимит ядра до 12 секунд; этот ползунок его не меняет.",
-                            color = TextSecondary,
-                            fontSize = 11.sp
+                            "TCP-префильтр Xray; Mihomo использует внутренний лимит 4.5 с на URL-тест.",
+                            color = TextMuted,
+                            fontSize = 10.sp
                         )
                     }
                 }
@@ -801,11 +912,8 @@ fun MainScreen(
                             fontSize = 10.sp
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        listOf(
-                            listOf(BunkerCloudFeed.RU_MOBILE_WL, BunkerCloudFeed.RU_MOBILE_BLACK, BunkerCloudFeed.RU_BLACK_VLESS),
-                            listOf(BunkerCloudFeed.RU_CIDR_CHECKED, BunkerCloudFeed.CLEAN_VLESS, BunkerCloudFeed.CLEAN_TROJAN),
-                            listOf(BunkerCloudFeed.CLEAN_HY2)
-                        ).forEachIndexed { rowIndex, feeds ->
+                        val visibleFeeds = if (cloudExpanded) BunkerCloudFeed.entries else BunkerCloudFeed.entries.take(6)
+                        visibleFeeds.chunked(2).forEachIndexed { rowIndex, feeds ->
                             if (rowIndex > 0) Spacer(modifier = Modifier.height(6.dp))
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -816,7 +924,7 @@ fun MainScreen(
                                         onClick = { viewModel.loadFromCloud(feed) },
                                         modifier = Modifier.weight(1f).height(38.dp),
                                         shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 4.dp),
+                                        contentPadding = PaddingValues(horizontal = 6.dp),
                                         colors = ButtonDefaults.outlinedButtonColors(
                                             containerColor = Color(0xFF171717),
                                             contentColor = Color.White
@@ -831,7 +939,26 @@ fun MainScreen(
                                         )
                                     }
                                 }
+                                if (feeds.size == 1) Spacer(modifier = Modifier.weight(1f))
                             }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { cloudExpanded = !cloudExpanded },
+                            modifier = Modifier.fillMaxWidth().height(32.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = Color(0xFF141414),
+                                contentColor = TextSecondary
+                            ),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF2A2A2A))
+                        ) {
+                            Text(
+                                if (cloudExpanded) "Свернуть источники ⌃" else "Показать все ${BunkerCloudFeed.entries.size} источников ⌄",
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -909,6 +1036,15 @@ fun MainScreen(
                         Text("По URL 🌐", fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
+            }
+
+            // Item 4.5: Supported import formats hint
+            item {
+                Text(
+                    text = "Импорт: URI (VLESS/VMess/Trojan/SS/Hysteria2/Hysteria/TUIC/AnyTLS), Base64-подписки, Xray JSON outbounds, Mihomo YAML, HTML-разэкранирование. Дубли отсекаются автоматически.",
+                    color = TextMuted,
+                    fontSize = 10.sp
+                )
             }
 
             // Item 5: Node count info (if loaded)
@@ -1041,7 +1177,7 @@ fun MainScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { viewModel.copyResultsToClipboard() },
+                            onClick = { viewModel.copyResultsToClipboard(filteredResults) },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
@@ -1053,7 +1189,7 @@ fun MainScreen(
                         }
 
                         OutlinedButton(
-                            onClick = { viewModel.saveResultsToDownloads() },
+                            onClick = { viewModel.saveResultsToDownloads(filteredResults) },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
@@ -1066,7 +1202,7 @@ fun MainScreen(
 
                         OutlinedButton(
                             onClick = {
-                                val text = viewModel.getExportText()
+                                val text = viewModel.getExportText(filteredResults)
                                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                     type = "text/plain"
                                     putExtra(Intent.EXTRA_SUBJECT, selectedMode.fileName)
@@ -1104,14 +1240,114 @@ fun MainScreen(
                     }
                 }
 
-                // Item 9: Live Analytics Block (Countries & Protocols)
+                // Item 8.5: Search, protocol/country filters and sorting
                 item {
-                    AnalyticsBlock(results = results)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF121212))
+                            .border(1.dp, BunkerCardBorder, RoundedCornerShape(12.dp))
+                            .padding(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "ФИЛЬТР РЕЗУЛЬТАТОВ",
+                                color = TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace,
+                                letterSpacing = 0.8.sp
+                            )
+                            Text(
+                                "Показано ${filteredResults.size} из ${results.size}",
+                                color = Color(0xFFEF4444),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            placeholder = { Text("Поиск: страна, хост, протокол, порт…", color = TextMuted, fontSize = 11.sp) },
+                            leadingIcon = {
+                                Icon(Icons.Default.Search, contentDescription = null, tint = TextMuted, modifier = Modifier.size(16.dp))
+                            },
+                            textStyle = androidx.compose.ui.text.TextStyle(fontSize = 12.sp, color = TextPrimary),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color(0xFFDC2626),
+                                unfocusedBorderColor = Color(0xFF333333),
+                                cursorColor = Color(0xFFEF4444)
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("ПРОТОКОЛ", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            FilterChipBox("ВСЕ", protocolFilter == "ALL") { protocolFilter = "ALL" }
+                            protocolOptions.forEach { proto ->
+                                FilterChipBox(proto.uppercase(), protocolFilter == proto) { protocolFilter = proto }
+                            }
+                        }
+                        if (countryOptions.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text("СТРАНА", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChipBox("ВСЕ", countryFilter == "ALL") { countryFilter = "ALL" }
+                                countryOptions.forEach { (code, label) ->
+                                    FilterChipBox(label, countryFilter == code) { countryFilter = code }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("СОРТИРОВКА", color = TextMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            ResultSort.entries.forEach { sort ->
+                                FilterChipBox(sort.label, sortMode == sort) { sortMode = sort }
+                            }
+                        }
+                    }
+                }
+
+                // Item 9: Live Analytics Block (filtered results)
+                item {
+                    if (filteredResults.isNotEmpty()) {
+                        AnalyticsBlock(results = filteredResults)
+                    }
                 }
             }
 
             // Item 10: Results List Cards
-            itemsIndexed(results) { index, item ->
+            if (results.isNotEmpty() && filteredResults.isEmpty()) {
+                item {
+                    Text(
+                        "Под выбранные фильтры ничего не попало. Измените запрос или сбросьте фильтр.",
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    )
+                }
+            }
+            itemsIndexed(filteredResults) { index, item ->
                 ConfigCard(
                     result = item,
                     index = index + 1,
@@ -1146,7 +1382,7 @@ fun MainScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Button(
-                        onClick = { viewModel.copyResultsToClipboard() },
+                        onClick = { viewModel.copyResultsToClipboard(filteredResults) },
                         modifier = Modifier
                             .weight(1.2f)
                             .height(44.dp),
@@ -1478,7 +1714,8 @@ fun MainScreen(
                                 repo = githubRepoText,
                                 branch = githubBranchText,
                                 targetFile = githubTargetFile,
-                                commitMessage = githubCommitMsg
+                                commitMessage = githubCommitMsg,
+                                exportList = filteredResults
                             )
                         },
                         enabled = !isCommittingToGithub && githubTokenText.isNotBlank(),
@@ -1506,5 +1743,31 @@ fun MainScreen(
                 }
             )
         }
+    }
+}
+
+
+@Composable
+private fun FilterChipBox(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(if (selected) Color(0xFF2B0A0E) else Color(0xFF181818))
+            .border(1.dp, if (selected) Color(0xFFDC2626) else Color(0xFF2C2C2C), RoundedCornerShape(7.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 5.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = if (selected) Color(0xFFEF4444) else TextSecondary,
+            fontSize = 10.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            fontFamily = FontFamily.Monospace
+        )
     }
 }

@@ -78,6 +78,7 @@ fun CyberHud(
     val (statusText, statusColor) = when {
         stats.isPaused -> "ПАУЗА" to BunkerWarning
         stats.isRunning -> "СКАНИРОВАНИЕ" to BunkerDanger
+        !stats.isRunning && stats.total > 0 && stats.skipped >= stats.total -> "ОТСЕЯНО" to BunkerWarning
         stats.total > 0 && stats.processed >= stats.total -> "ЗАВЕРШЕНО" to BunkerSuccess
         stats.total > 0 && !stats.isRunning -> "ОСТАНОВЛЕНО" to BunkerWarning
         else -> "ГОТОВ К РАБОТЕ" to RedPrimary
@@ -226,6 +227,16 @@ fun CyberHud(
                                 )
                             )
                         )
+                )
+            }
+
+            if (stats.skipped > 0) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Пропущено до проверки: ${stats.skipped} (Shadowsocks / порты / неподдерживаемые движком)",
+                    color = TextMuted,
+                    fontSize = 10.sp,
+                    fontFamily = FontFamily.Monospace
                 )
             }
 

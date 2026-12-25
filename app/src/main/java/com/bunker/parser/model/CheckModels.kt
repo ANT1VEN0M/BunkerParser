@@ -65,5 +65,6 @@ data class CheckerStats(
     val ratePerSec: Float = 0f,
     val isRunning: Boolean = false,
     val isPaused: Boolean = false,
+    val skipped: Int = 0,
     val currentBatch: String = ""
 )
