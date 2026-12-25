@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bunker-parser-android-${{ github.event.pull_request.head.ref || github.ref }}
+  group: bunker-parser-android-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -49,8 +49,7 @@ jobs:
             app/libs/libv2ray.aar
             app/libs/libmihomo-android-v0.3.18-bunker-get.aar
           key: bunker-parser-native-aars-${{ runner.os }}-${{ hashFiles('scripts/build-xray-aar.sh', 'scripts/build-mihomo-aar.sh') }}
-      - name: Set up Go for parallel bounded-deadline Xray checks
-        if: steps.aar-cache.outputs.cache-hit != 'true'
+      - name: Set up Go for Desktop tests and native AAR builds
         uses: actions/setup-go@v6
         with:
           go-version: "1.27"
@@ -83,6 +82,18 @@ jobs:
         run: |
           test -s app/libs/libv2ray.aar
           test -s app/libs/libmihomo-android-v0.3.18-bunker-get.aar
+
+      - name: Run Android unit tests
+        run: |
+          chmod +x gradlew
+          echo "sdk.dir=$ANDROID_HOME" > local.properties
+          ./gradlew testDebugUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m"
+
+      - name: Run Desktop Go tests and vet
+        working-directory: desktop
+        run: |
+          go test -race ./...
+          go vet ./...
 
       - name: Prepare release signing key
         env:
