@@ -324,7 +324,7 @@ object GeoIpManager {
     fun getFlagEmoji(cc: String?): String {
         if (cc.isNullOrBlank()) return "🌐"
         val upper = cc.trim().uppercase()
-        if (upper.length == 2 && upper.all { it in 'A'..'Z' }) {
+        if (upper.length == 2 && upper.all { it in 'A'..'Z' } && CC_RU.containsKey(upper)) {
             val first = Character.codePointAt(upper, 0) - 0x41 + 0x1F1E6
             val second = Character.codePointAt(upper, 1) - 0x41 + 0x1F1E6
             return String(Character.toChars(first)) + String(Character.toChars(second))
