@@ -52,6 +52,7 @@ class GeoIpManagerTest {
         assertEquals("🌐", GeoIpManager.getFlagEmoji("unknown"))
         assertEquals("🌐", GeoIpManager.getFlagEmoji("zz"))
         assertEquals("🌐", GeoIpManager.getFlagEmoji("EU"))
-        assertTrue(GeoIpManager.getCountryWithFlag("zz").startsWith("ZZ"))
+        assertEquals("ZZ 🌐", GeoIpManager.getCountryWithFlag("zz"))
+        assertEquals("Планета 🌐", GeoIpManager.getCountryWithFlag(null))
     }
 }
