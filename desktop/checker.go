@@ -105,7 +105,8 @@ func qualityScore(latencyMs int64, servicesOK, servicesTotal int) int {
 }
 
 // RunCheck checks items with either the built-in TCP/TLS fallback or external Xray.
-// Items are returned in the same order as the input.
+// Items are returned in the same order as the input. onResult runs concurrently on worker
+// goroutines; callbacks that mutate shared state must synchronize their own access.
 func RunCheck(ctx context.Context, items []NodeItem, opts CheckOptions, onResult func(CheckResult)) ([]CheckResult, error) {
 	opts = opts.normalized()
 	xrayPath := ""
