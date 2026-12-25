@@ -14,7 +14,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: bunker-parser-android-${{ github.event.pull_request.head.ref || github.ref }}
+  group: bunker-parser-android-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
@@ -92,7 +92,7 @@ jobs:
       - name: Run Desktop Go tests and vet
         working-directory: desktop
         run: |
-          go test ./...
+          go test -race ./...
           go vet ./...
 
       - name: Prepare release signing key
