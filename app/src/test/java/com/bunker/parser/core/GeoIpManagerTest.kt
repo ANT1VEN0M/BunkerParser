@@ -49,6 +49,8 @@ class GeoIpManagerTest {
     fun returnsStableFallbackForUnknownCountryCode() {
         assertEquals("ZZ", GeoIpManager.getCountryName("zz"))
         assertEquals("🌐", GeoIpManager.getFlagEmoji("unknown"))
+        assertEquals("🌐", GeoIpManager.getFlagEmoji("zz"))
+        assertEquals("🌐", GeoIpManager.getFlagEmoji("EU"))
         assertTrue(GeoIpManager.getCountryWithFlag("zz").startsWith("ZZ"))
     }
 }
