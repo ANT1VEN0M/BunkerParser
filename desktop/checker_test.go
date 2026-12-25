@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -127,15 +128,15 @@ func TestRunCheckProgressAndStop(t *testing.T) {
 		item, _ := parseLine(i+1, fmt.Sprintf("vless://11111111-2222-3333-4444-555555555555@%s:%d?type=tcp#N%d", host, port, i))
 		items = append(items, *item)
 	}
-	progress := 0
+	var progress atomic.Int32
 	results, err := RunCheck(context.Background(), items, CheckOptions{Mode: "tcp", Workers: 2, TimeoutSec: 1}, func(r CheckResult) {
-		progress++
+		progress.Add(1)
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if progress != len(items) || len(results) != len(items) {
-		t.Fatalf("progress=%d results=%d", progress, len(results))
+	if got := progress.Load(); got != int32(len(items)) || len(results) != len(items) {
+		t.Fatalf("progress=%d results=%d", got, len(results))
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
