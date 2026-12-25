@@ -33,6 +33,7 @@ class GeoIpManagerTest {
     @Test
     fun extractsOnlyKnownSeparatedCountryCodesFromRemarks() {
         assertEquals("DE", GeoIpManager.extractCountryFromRemark("node [DE] Frankfurt"))
+        assertEquals("DE", GeoIpManager.extractCountryFromRemark("Node IP TG MS OK [DE] Frankfurt"))
         assertEquals("US", GeoIpManager.extractCountryFromRemark("proxy-US-04"))
         assertNull(GeoIpManager.extractCountryFromRemark("Node IP TG MS OK NO"))
     }
