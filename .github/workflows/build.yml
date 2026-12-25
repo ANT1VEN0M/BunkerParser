@@ -158,7 +158,7 @@ jobs:
         ls -lh dist/
 
     - name: Upload Release Artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: BunkerParser-v${{ steps.version.outputs.version }}
         path: |
