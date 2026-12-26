@@ -12,17 +12,20 @@ on:
       - 'v*'
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       with:
         fetch-depth: '0'
+        persist-credentials: false
 
     - name: Verify no private signing key is tracked
       shell: bash
@@ -42,14 +45,14 @@ jobs:
         if [ "$VERSION" != "$PREVIOUS" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; else echo "changed=false" >> "$GITHUB_OUTPUT"; fi
 
     - name: Setup Java 21
-      uses: actions/setup-java@v4
+      uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
       with:
         distribution: 'temurin'
         java-version: '21'
         cache: gradle
 
     - name: Setup Android SDK
-      uses: android-actions/setup-android@v4
+      uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       with:
         log-accepted-android-sdk-licenses: false
         cmdline-tools-version: '14742923'
@@ -60,7 +63,7 @@ jobs:
 
     - name: Restore cached native AARs
       id: aar-cache
-      uses: actions/cache@v4
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
       with:
         path: |
           app/libs/libv2ray.aar
@@ -68,7 +71,7 @@ jobs:
         key: bunker-parser-native-aars-${{ runner.os }}-${{ hashFiles('scripts/build-xray-aar.sh', 'scripts/build-mihomo-aar.sh') }}
 
     - name: Set up Go for native AAR and Desktop builds
-      uses: actions/setup-go@v6
+      uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
       with:
         go-version: "1.27"
         cache: false
@@ -154,6 +157,26 @@ jobs:
         done
         ls -lh dist/
 
+    - name: Verify release APK signing certificates
+      run: |
+        EXPECTED_CERT_SHA256="e0e0eb277378d213d7bdb70632fa20a6e43b472f166bbf85a3dcd77a733965d3"
+        APKSIGNER="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+        shopt -s nullglob
+        APKS=(dist/*.apk)
+        test "${#APKS[@]}" -gt 0
+        for apk in "${APKS[@]}"; do
+          test -s "$apk"
+          "$APKSIGNER" verify --verbose "$apk"
+          CERTS="$("$APKSIGNER" verify --print-certs "$apk")"
+          ACTUAL="$(printf '%s\n' "$CERTS" | sed -n 's/^.*certificate SHA-256 digest: //p' | head -n 1 | tr '[:lower:]' '[:upper:]')"
+          EXPECTED="$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':' | tr '[:lower:]' '[:upper:]')"
+          if [ -z "$ACTUAL" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
+            echo "::error::Unexpected signing certificate for $apk: $ACTUAL"
+            exit 1
+          fi
+          echo "$apk certificate SHA-256: $ACTUAL"
+        done
+
     - name: Build Desktop binaries
       run: |
         VERSION="${{ steps.version.outputs.version }}"
@@ -169,47 +192,59 @@ jobs:
         ls -lh dist/
 
     - name: Upload Release Artifacts
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: BunkerParser-v${{ steps.version.outputs.version }}
         path: |
           dist/*.apk
           dist/*.zip
 
-    - name: Create or Update GitHub Release
-      if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
-      uses: softprops/action-gh-release@v2
-      with:
-        tag_name: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('v{0}', steps.version.outputs.version) }}
-        name: "Bunker Parser v${{ steps.version.outputs.version }} — 8 протоколов и ПК-версия"
-        draft: false
-        prerelease: false
-        make_latest: true
-        body: |
-          🐈‍⬛ **BUNKER PARSER v${{ steps.version.outputs.version }}**
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release artifacts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: BunkerParser-v${{ needs.build.outputs.version }}
+          path: dist
 
-          ### Что нового
-          - **8 протоколов:** VLESS, VMess, Trojan, Shadowsocks, Hysteria, Hysteria2, TUIC, AnyTLS.
-          - **Новые форматы импорта:** URI и Base64-подписки, HTML-страницы, Mihomo/Clash YAML, Xray JSON (`outbounds`).
-          - **Транспорты и Reality:** tcp, ws, grpc, xhttp, httpupgrade, kcp, h2/http, quic; Reality с publicKey/shortId/fingerprint/spiderX и XHTTP extra.
-          - **Поиск, фильтры и сортировка:** по протоколу, стране, качеству и задержке; счётчик «Показано X из Y».
-          - **Настройки проверки:** выбор Xray или Mihomo без авто-fallback, пул 2–12 потоков, таймаут и строгий режим сервисов.
-          - **Интерфейс:** 12 облачных лент со сворачиванием, статус «ОТСЕЯНО», строка пропущенных узлов, экспорт отфильтрованного списка.
-          - **ПК-версия (Desktop, Go):** Windows/Linux/macOS, локальный веб-интерфейс `127.0.0.1:8787`, TCP/TLS-проверка и опционально через внешний `xray`.
+      - name: Create or Update GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: ${{ inputs.release_tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || format('v{0}', needs.build.outputs.version) }}
+          name: "Bunker Parser v${{ needs.build.outputs.version }} — 8 протоколов и ПК-версия"
+          draft: false
+          prerelease: false
+          make_latest: true
+          body: |
+            🐈‍⬛ **BUNKER PARSER v${{ needs.build.outputs.version }}**
 
-          ### Файлы релиза
-          - `BunkerParser-v${{ steps.version.outputs.version }}-arm64-v8a.apk`, `armeabi-v7a`, `x86_64` — Android 8.0+.
-          - `BunkerParser-Desktop-${{ steps.version.outputs.version }}.zip` — сборки для Windows, Linux и macOS (amd64/arm64) + документация.
+            ### Что нового
+            - **8 протоколов:** VLESS, VMess, Trojan, Shadowsocks, Hysteria, Hysteria2, TUIC, AnyTLS.
+            - **Новые форматы импорта:** URI и Base64-подписки, HTML-страницы, Mihomo/Clash YAML, Xray JSON (`outbounds`).
+            - **Транспорты и Reality:** tcp, ws, grpc, xhttp, httpupgrade, kcp, h2/http, quic; Reality с publicKey/shortId/fingerprint/spiderX и XHTTP extra.
+            - **Поиск, фильтры и сортировка:** по протоколу, стране, качеству и задержке; счётчик «Показано X из Y».
+            - **Настройки проверки:** выбор Xray или Mihomo без авто-fallback, пул 2–12 потоков, таймаут и строгий режим сервисов.
+            - **Интерфейс:** 12 облачных лент со сворачиванием, статус «ОТСЕЯНО», строка пропущенных узлов, экспорт отфильтрованного списка.
+            - **ПК-версия (Desktop, Go):** Windows/Linux/macOS, локальный веб-интерфейс `127.0.0.1:8787`, TCP/TLS-проверка и опционально через внешний `xray`.
 
-          ### Важно
-          - Shadowsocks намеренно исключён из проверки.
-          - Узлы, не поддерживаемые закреплённым Xray, помечаются `skipped`; Mihomo поддерживает все 8 протоколов.
-          - Xray-режим Desktop требует установленный `xray` в PATH или путь в настройках.
-          - APK подписан постоянным ключом проекта; оценка качества отражает только текущий запуск.
+            ### Файлы релиза
+            - `BunkerParser-v${{ needs.build.outputs.version }}-arm64-v8a.apk`, `armeabi-v7a`, `x86_64` — Android 8.0+.
+            - `BunkerParser-Desktop-${{ needs.build.outputs.version }}.zip` — сборки для Windows, Linux и macOS (amd64/arm64) + документация.
 
-          💬 Чат сообщества: https://t.me/BUNKER_K0TA
-          📢 Канал Бункера: https://t.me/BUNKER_KOTA
-          👤 Создатель: @k0tlux
-        files: |
-          dist/*.apk
-          dist/*.zip
+            ### Важно
+            - Shadowsocks намеренно исключён из проверки.
+            - Узлы, не поддерживаемые закреплённым Xray, помечаются `skipped`; Mihomo поддерживает все 8 протоколов.
+            - Xray-режим Desktop требует установленный `xray` в PATH или путь в настройках.
+            - APK подписан постоянным ключом проекта; оценка качества отражает только текущий запуск.
+
+            💬 Чат сообщества: https://t.me/BUNKER_K0TA
+            📢 Канал Бункера: https://t.me/BUNKER_KOTA
+            👤 Создатель: @k0tlux
+          files: |
+            dist/*.apk
+            dist/*.zip
