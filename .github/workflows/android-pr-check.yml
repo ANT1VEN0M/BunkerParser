@@ -3,6 +3,7 @@ name: Android PR compile check
 on:
   push:
     branches:
+      - main
       - "fix/**"
       - "security/**"
   pull_request:
