@@ -138,7 +138,7 @@ grep -q 'go func()' libv2ray_utils.go
 grep -Fq 'context.WithTimeout(context.Background(), 2200*time.Millisecond)' libv2ray_utils.go
 gofmt -w libv2ray_utils.go
 
-go install golang.org/x/mobile/cmd/gomobile@latest
+go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
 export PATH="$(go env GOPATH)/bin:$PATH"
 gomobile init
 mkdir -p assets data
