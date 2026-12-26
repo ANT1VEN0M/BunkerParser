@@ -104,6 +104,17 @@ jobs:
         test -s app/libs/libv2ray.aar
         test -s app/libs/libmihomo-android-v0.3.18-bunker-get.aar
 
+    - name: Run Android unit tests
+      run: |
+        echo "sdk.dir=${ANDROID_HOME}" > local.properties
+        ./gradlew :app:testDebugUnitTest --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m" --stacktrace
+
+    - name: Run Desktop tests and static checks
+      run: |
+        cd desktop
+        go test ./...
+        go vet ./...
+
     - name: Prepare private release signing key
       env:
         BUNKER_PARSER_KEYSTORE_BASE64: ${{ secrets.BUNKER_PARSER_KEYSTORE_BASE64 }}
